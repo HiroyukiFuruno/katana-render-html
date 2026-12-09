@@ -40,5 +40,7 @@ jobs:
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: Verify the vertical text regression on Linux
         if: runner.os == 'Linux'
-        run: cargo test --locked --lib renderer::backends::html_interactive::layout_paint_lines::vertical::tests::
+        run: >-
+          cargo test --locked --lib
+          renderer::backends::html_interactive::layout_paint_lines::vertical::tests::
       - run: cargo test --locked --all-targets --all-features
