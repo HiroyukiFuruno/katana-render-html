@@ -59,6 +59,10 @@ FREEZE_HELPER_SHA256 = "f1af786e65b005b7d1b7ac238455d922fd2d0bbaf456652cf95c1259
 PRODUCER = "scripts/release/produce_html_performance_evidence.py"
 ADAPTER = "scripts/release/html_performance_host_load.py"
 FREEZE_HELPER = "scripts/release/html_performance_frozen_binary.py"
+HTML_OWNER_CPU_PRODUCER_SHA256 = "9a6ac8d859754e509a8f248c40949ffbb4206d65b73efc291c0547f4a41bb3d0"
+HTML_OWNER_FREEZE_ADAPTER_SHA256 = "299b745f9a095b516c84e1ca5cb6d4a06bc7a2153f014b15d7724037bc74afc5"
+SHARED_NATIVE_PROCESS = "scripts/release/shared_native_process.py"
+SHARED_NATIVE_PROCESS_SHA256 = "fab3da1783d121d1a5e40a5d36459fea38385118cdd41d979ca7b91359a7e9ff"
 
 
 def _method(records: Mapping[str, tuple[str, int]]) -> str:
@@ -66,6 +70,10 @@ def _method(records: Mapping[str, tuple[str, int]]) -> str:
     if producer in LEGACY_PRODUCER_SHA256:
         return "legacy-load-average"
     if records.get(ADAPTER, ("", 0))[0] == CPU_ADAPTER_SHA256:
+        if (producer == HTML_OWNER_CPU_PRODUCER_SHA256
+                and records.get(FREEZE_HELPER, ("", 0))[0] == HTML_OWNER_FREEZE_ADAPTER_SHA256
+                and records.get(SHARED_NATIVE_PROCESS, ("", 0))[0] == SHARED_NATIVE_PROCESS_SHA256):
+            return "cpu-busy"
         if producer in HISTORICAL_CPU_PRODUCER_SHA256:
             return "cpu-busy"
         if ((producer == CPU_PRODUCER_SHA256 or producer in HISTORICAL_FROZEN_CPU_PRODUCER_SHA256)
@@ -74,20 +82,32 @@ def _method(records: Mapping[str, tuple[str, int]]) -> str:
     raise ValueError("unreviewed host-load producer source")
 
 
-def require_current_cpu_observer_sources(root: Path) -> None:
-    """観測と実行ファイル固定に使う現行ソースを計測前に照合する。"""
+def _observer_source_records(root: Path, names: tuple[str, ...]) -> dict[str, tuple[str, int]]:
     from verify_html_performance_evidence import sha256
 
     if not root.is_absolute() or root.resolve(strict=True) != root:
         raise ValueError("host-load source root differs")
     records: dict[str, tuple[str, int]] = {}
-    for name in (PRODUCER, ADAPTER, FREEZE_HELPER):
+    for name in names:
         path = root / name
         if not path.is_file() or path.is_symlink() or path.resolve(strict=True) != path:
             raise ValueError("host-load source is not a canonical regular file")
         records[name] = (sha256(path), path.stat().st_size)
+    return records
+
+
+def require_current_cpu_observer_sources(root: Path) -> None:
+    """KRRの固定CPU観測経路と同じソースを照合する。"""
+    records = _observer_source_records(root, (PRODUCER, ADAPTER, FREEZE_HELPER))
     if _method(records) != "cpu-busy" or records[PRODUCER][0] != CPU_PRODUCER_SHA256:
         raise ValueError("current host-load producer is not the CPU observer")
+
+
+def require_html_owner_cpu_observer_sources(root: Path) -> None:
+    """分離先の計測は共有実装を固定したHTML所有repoのソースで開始する。"""
+    records = _observer_source_records(root, (PRODUCER, ADAPTER, FREEZE_HELPER, SHARED_NATIVE_PROCESS))
+    if _method(records) != "cpu-busy" or records[PRODUCER][0] != HTML_OWNER_CPU_PRODUCER_SHA256:
+        raise ValueError("current HTML host-load producer is not the CPU observer")
 
 
 def _cpu_attempt(bundle: Bundle, row: JsonObject, expected: JsonObject, order: JsonObject,

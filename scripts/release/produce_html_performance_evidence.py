@@ -33,25 +33,91 @@ import html_performance_retained_runs as retained_runs
 import html_performance_epoch_reuse as epoch_reuse
 import html_performance_remote_evidence as remote_evidence
 import html_performance_transport_scratch as transport_scratch
+from shared_native_process import process_proof as _process_proof
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "build"))
-from cargo_capacity_guard_state import (
-    REFERENCE_BASELINE_BYTES as LOCAL_CAPACITY_BASELINE, REFERENCE_FACTOR, REFERENCE_STATE_PATH,
-    REFERENCE_THRESHOLD_BYTES as LOCAL_CAPACITY_THRESHOLD,
-)
+from shared_capacity import load_shared_capacity_module, require_capacity_sources
 
-_PROCESS_PROOF_DIRECTORY = Path(__file__).resolve().parents[2] / "node_modules/katana-render-validation/scripts/native-process"
-sys.path.insert(0, str(_PROCESS_PROOF_DIRECTORY))
-try:
-    import process_proof as _process_proof
-finally:
-    sys.path.remove(str(_PROCESS_PROOF_DIRECTORY))
+_capacity_state = load_shared_capacity_module("cargo_capacity_guard_state")
+_capacity_records = load_shared_capacity_module("cargo_capacity_guard_records")
+LOCAL_CAPACITY_BASELINE = _capacity_state.REFERENCE_BASELINE_BYTES
+REFERENCE_FACTOR = _capacity_state.REFERENCE_FACTOR
+REFERENCE_STATE_PATH = _capacity_state.REFERENCE_STATE_PATH
+LOCAL_CAPACITY_THRESHOLD = _capacity_state.REFERENCE_THRESHOLD_BYTES
 
 MeasurementRole = _process_proof.MeasurementRole
 MEASUREMENT_LIMITS = _process_proof.MEASUREMENT_LIMITS
 MEASUREMENT_CLEANUP_SECONDS = _process_proof.MEASUREMENT_CLEANUP_SECONDS
 MEASUREMENT_TERM_SECONDS = _process_proof.MEASUREMENT_TERM_SECONDS
 _environment_sha256 = _process_proof._environment_sha256
+
+
+MAX_WORKER_ATTEMPTS = 3
+MAX_WORKER_LOAD = 0.25
+# 作業上限は新規worker起動だけを制限し、終了コンテキスト保存用の外側余裕は残す。
+BATCH_WORK_BUDGET_SECONDS = 1_200.0
+
+
+class BatchBudgetExhausted(RuntimeError):
+    """A bounded batch stopped before starting another measurement process."""
+
+
+def _batch_policy_accepted(
+    batch_failure: BaseException | None,
+    results: Sequence[gate.JsonObject],
+    resumed_policy_accepted: bool,
+) -> bool:
+    if batch_failure is not None and not isinstance(batch_failure, BatchBudgetExhausted):
+        return False
+    if not resumed_policy_accepted:
+        return False
+    non_comparable_ids: set[str] = set()
+    for result in results:
+        policy = gate._object(result.get("policy"), "condition policy")
+        saved_memory = result.get("memoryPolicy")
+        if saved_memory is not None:
+            memory = gate._object(saved_memory, "memory policy")
+            retention = gate._object(memory.get("retention"), "retention policy")
+            if (memory.get("version") not in memory_policy.SUPPORTED_POLICY_VERSIONS
+                    or retention.get("retention_allowed") is not True
+                    or (result.get("comparisonStatus") == "paired"
+                        and memory.get("policyPass") is not True)):
+                return False
+        if result.get("comparisonStatus") == "nonComparable":
+            condition_id = gate._text(policy.get("conditionId"),
+                                      "non-comparable condition id")
+            fragment = gate.NON_COMPARABLE_BASELINE_FRAGMENT_FAILURES.get(condition_id)
+            if (fragment is None or policy.get("fragment") != fragment
+                    or policy.get("status") != "nonComparable"
+                    or policy.get("policyPass") is not False
+                    or policy.get("reason") != "known baseline fragment navigation refusal"
+                    or policy.get("candidateOperationalPass") is not True
+                    or type(policy.get("candidateSamples")) is not int
+                    or policy.get("candidateSamples") != 25
+                    or type(policy.get("phaseRecords")) is not int
+                    or policy.get("phaseRecords") != len(gate.PHASES) * 25
+                    or condition_id in non_comparable_ids):
+                return False
+            non_comparable_ids.add(condition_id)
+            continue
+        if (result.get("comparisonStatus") != "paired" or policy.get("status") is not None
+                or (saved_memory is None and policy.get("policyPass") is not True)):
+            return False
+    if len(results) == 84:
+        return (not non_comparable_ids
+                or non_comparable_ids == set(gate.NON_COMPARABLE_BASELINE_FRAGMENT_FAILURES))
+    return len(non_comparable_ids) <= len(gate.NON_COMPARABLE_BASELINE_FRAGMENT_FAILURES)
+
+
+def _require_batch_budget(deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() >= deadline:
+        raise BatchBudgetExhausted("bounded HTML performance batch budget exhausted")
+
+
+class WorkerAttemptObservation(NamedTuple):
+    record: gate.JsonObject
+    result: subprocess.CompletedProcess[bytes] | None
+    error: BaseException | None
 
 
 def _measurement_command(args: Sequence[str], *, role: MeasurementRole, log_directory: Path,
@@ -370,8 +436,8 @@ def _pinned_json(path: Path, checksum: str) -> gate.JsonObject:
 
 def load_capacity_binding(root: Path, document: Path, checksum: str, *,
                           reader: gate.FileReader | None = None) -> CapacityBinding:
-    import cargo_capacity_guard as capacity
-    from cargo_capacity_guard_native_cli_observation import protected_identity
+    capacity = load_shared_capacity_module("cargo_capacity_guard")
+    protected_identity = _capacity_records.protected_identity
 
     def payload(path: Path, sha256: str) -> Path:
         if reader is None:
@@ -458,7 +524,7 @@ def guarded_arm_build(root: Path, harness: Path, arm: str, binding: CapacityBind
                       source_records: gate.SourceRecords, output: Path, *,
                       historical_source: tuple[Path, reference.ActiveReference] | None = None,
                       git_query: gate.GitQuery | None = None) -> ArmBuildResult:
-    import cargo_capacity_guard as capacity
+    capacity = load_shared_capacity_module("cargo_capacity_guard")
 
     gate.require(arm in {"baseline", "candidate"}, "measurement arm differs")
     target = root / "target"
@@ -511,7 +577,8 @@ def guarded_arm_build(root: Path, harness: Path, arm: str, binding: CapacityBind
                  and gate.sha256(root / gate.HARNESS_ROOT / "Cargo.lock") == gate.LOCK_SHA,
                  "common lock pin differs")
     required = [(root / "scripts/build/cargo_capacity_guard.py", root, source_records),
-                (root / "scripts/build/cargo_capacity_guard_lock.py", root, source_records),
+                (root / "scripts/build/shared_capacity.py", root, source_records),
+                (root / "bun.lock", root, source_records),
                 (harness / "Cargo.toml", source_root, build_records),
                 (harness / "Cargo.lock", source_root, build_records),
                 (harness / "src/main.rs", source_root, build_records),
@@ -519,6 +586,7 @@ def guarded_arm_build(root: Path, harness: Path, arm: str, binding: CapacityBind
     if historical_source is not None:
         required.append((root / gate.HARNESS_ROOT / "Cargo.lock", root, source_records))
     def validate_required(message: str) -> None:
+        require_capacity_sources()
         for path, owner, records in required:
             relative = str(path.relative_to(owner))
             gate.require(not path.is_symlink() and path.resolve() == path and relative in records
@@ -2236,7 +2304,7 @@ def file_state(path: Path) -> gate.JsonObject:
 def _live_checkout(root: Path, log_directory: Path) -> gate.JsonObject:
     gate.require_no_git_replacements(root)
     result = _measurement_command(
-        ["bun", "run", "scripts/mermaid/native-live-source-observation.ts", "--root", str(root)],
+        ["bun", "run", "scripts/html/native-live-source-observation.ts", "--root", str(root)],
         cwd=root, role="preflight", log_directory=log_directory,
     )
     observed = gate._object(json.loads(result.stdout, object_pairs_hook=gate.unique_object),
@@ -3227,7 +3295,7 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
     _checked_requested_ids(condition_ids, max_conditions)
     gate.require(platform.system() == "Darwin" and platform.machine() == "arm64", "measurement lane requires macOS Apple Silicon")
     gate.require(not output.exists() and output.is_relative_to(root / "tmp"), "fresh ignored owned output required")
-    load_validation.require_current_cpu_observer_sources(root)
+    load_validation.require_html_owner_cpu_observer_sources(root)
     if max_conditions is not None:
         gate.require(catalog_manifest_path is not None and 0 < max_conditions <= 84,
                      "batch max conditions requires a catalog and is between 1 and 84")

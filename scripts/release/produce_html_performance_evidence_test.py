@@ -33,6 +33,7 @@ import html_performance_frozen_binary as binary_freeze
 from html_performance_host_load_test_support import cpu_times
 from html_performance_memory_policy import CURRENT_ACCEPTANCE_POLICY_VERSION
 import produce_html_performance_evidence as typed_producer
+from shared_native_process import process_proof
 import html_performance_host_load as host_load
 import html_performance_host_load_validation as load_validation
 import html_performance_reference as reference
@@ -137,7 +138,7 @@ class CatalogProducerOperationTest(unittest.TestCase):
             root = Path(temporary).resolve()
             with (patch.object(platform, "system", return_value="Darwin"),
                   patch.object(platform, "machine", return_value="arm64"),
-                  patch.object(load_validation, "require_current_cpu_observer_sources",
+                  patch.object(load_validation, "require_html_owner_cpu_observer_sources",
                                side_effect=ValueError("CPU observer source differs")),
                   patch.object(producer, "load_catalog_conditions") as catalog,
                   patch.object(producer, "_measurement_command") as command):
@@ -232,7 +233,7 @@ class CatalogProducerOperationTest(unittest.TestCase):
             row = cast(producer.CatalogCondition, {"condition_id": "known"})
             with (patch.object(platform, "system", return_value="Darwin"),
                   patch.object(platform, "machine", return_value="arm64"),
-                  patch.object(load_validation, "require_current_cpu_observer_sources"),
+                  patch.object(load_validation, "require_html_owner_cpu_observer_sources"),
                   patch.object(producer, "load_catalog_conditions", return_value=([row], None, None, None)),
                   patch.object(producer, "source") as source,
                   patch.object(producer, "guarded_arm_build") as build):
@@ -289,7 +290,7 @@ class CatalogProducerOperationTest(unittest.TestCase):
             marker = ValueError("fixed origin authentication reached")
             with patch.object(platform, "system", return_value="Darwin"), \
                  patch.object(platform, "machine", return_value="arm64"), \
-                 patch.object(load_validation, "require_current_cpu_observer_sources"), \
+                 patch.object(load_validation, "require_html_owner_cpu_observer_sources"), \
                  patch.object(producer, "load_catalog_conditions", return_value=([], *pins, None)), \
                  patch.object(remote_evidence, "validate_fixed_epoch_candidate_origin", side_effect=marker) as verify, \
                  patch.object(producer, "load_closed_batch") as resume:
@@ -312,7 +313,7 @@ class CatalogProducerOperationTest(unittest.TestCase):
             }
             with patch.object(platform, "system", return_value="Darwin"), \
                  patch.object(platform, "machine", return_value="arm64"), \
-                 patch.object(load_validation, "require_current_cpu_observer_sources"), \
+                 patch.object(load_validation, "require_html_owner_cpu_observer_sources"), \
                  patch.object(producer, "_measurement_command") as command:
                 with self.assertRaisesRegex(ValueError, "verified baseline wrapper"):
                     producer.produce(root, root / "tmp/output", catalog_manifest_path=root / "catalog",
@@ -335,7 +336,7 @@ class CatalogProducerOperationTest(unittest.TestCase):
             with (patch.dict(os.environ, {"GIT_OPTIONAL_LOCKS": initial_lock_value}),
                   patch.object(platform, "system", return_value="Darwin"),
                   patch.object(platform, "machine", return_value="arm64"),
-                  patch.object(load_validation, "require_current_cpu_observer_sources"),
+                  patch.object(load_validation, "require_html_owner_cpu_observer_sources"),
                   patch.object(producer, "_make_git_query", return_value=query) as make_query,
                   patch.object(producer, "load_closed_batch", return_value=({}, Mock(), [])) as load,
                   patch.object(producer, "_require_cpu_busy_resume"),
@@ -389,7 +390,7 @@ class CatalogProducerOperationTest(unittest.TestCase):
 
             with (patch.object(platform, "system", return_value="Darwin"),
                   patch.object(platform, "machine", return_value="arm64"),
-                  patch.object(load_validation, "require_current_cpu_observer_sources"),
+                  patch.object(load_validation, "require_html_owner_cpu_observer_sources"),
                   patch.object(producer, "_make_git_query", return_value=Mock()),
                   patch.object(time, "monotonic", side_effect=lambda: clock[0]),
                   patch.object(producer, "load_closed_batch", side_effect=load),
@@ -441,7 +442,7 @@ class CatalogProducerOperationTest(unittest.TestCase):
                     )
                     with patch.object(platform, "system", return_value="Darwin"), \
                          patch.object(platform, "machine", return_value="arm64"), \
-                         patch.object(load_validation, "require_current_cpu_observer_sources"), \
+                         patch.object(load_validation, "require_html_owner_cpu_observer_sources"), \
                          patch.object(producer, "load_catalog_conditions", return_value=([], {}, {}, None)), \
                          patch.object(remote_evidence, "validate_fixed_epoch_candidate_origin"), \
                          patch.object(gate, "Bundle", return_value=bundle), \
@@ -483,7 +484,7 @@ class CatalogProducerOperationTest(unittest.TestCase):
             wrapper = root / "reference-parent-wrapper.json"
             with patch.object(platform, "system", return_value="Darwin"), \
                  patch.object(platform, "machine", return_value="arm64"), \
-                 patch.object(load_validation, "require_current_cpu_observer_sources"), \
+                 patch.object(load_validation, "require_html_owner_cpu_observer_sources"), \
                  patch.object(producer, "_make_git_query", return_value=lambda *_args: ""), \
                  patch.object(producer, "source", return_value=initial), \
                  patch.object(producer, "load_catalog_conditions",
@@ -2184,7 +2185,7 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
 
         with (patch.object(platform, "system", return_value="Darwin"),
               patch.object(platform, "machine", return_value="arm64"),
-              patch.object(load_validation, "require_current_cpu_observer_sources"),
+              patch.object(load_validation, "require_html_owner_cpu_observer_sources"),
               patch.object(load_validation, "verify_catalog_host_load"),
               patch.object(producer, "_reassessment_candidates", side_effect=lambda _bundle, attempts: attempts),
               patch.object(producer, "_require_cpu_busy_resume"),
@@ -2558,7 +2559,7 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
 
 class RuntimeSyncPreflightTest(unittest.TestCase):
     def setUp(self) -> None:
-        guard = patch.object(load_validation, "require_current_cpu_observer_sources")
+        guard = patch.object(load_validation, "require_html_owner_cpu_observer_sources")
         guard.start()
         self.addCleanup(guard.stop)
         temporary = tempfile.TemporaryDirectory()
@@ -2825,7 +2826,7 @@ class EpochContextTest(unittest.TestCase):
         with patch.object(producer, "_measurement_command", return_value=result) as execute:
             self.assertEqual(producer._live_checkout(self.root, self.root / "logs"), output)
         self.assertEqual(execute.call_args.args[0], ["bun", "run",
-            "scripts/mermaid/native-live-source-observation.ts", "--root", str(self.root)])
+            "scripts/html/native-live-source-observation.ts", "--root", str(self.root)])
         result.stdout = json.dumps({**output, "root": "/other"}).encode()
         with patch.object(producer, "_measurement_command", return_value=result), \
              self.assertRaisesRegex(ValueError, "identity differs"):
@@ -4001,7 +4002,7 @@ class WorkerAttemptContractTest(unittest.TestCase):
 
 class CapacityBindingUnitTests(unittest.TestCase):
     def setUp(self) -> None:
-        guard = patch.object(load_validation, "require_current_cpu_observer_sources")
+        guard = patch.object(load_validation, "require_html_owner_cpu_observer_sources")
         guard.start()
         self.addCleanup(guard.stop)
         temporary = tempfile.TemporaryDirectory()
@@ -4039,7 +4040,8 @@ class CapacityBindingUnitTests(unittest.TestCase):
         self.document = self.root / "binding.json"
         self.source_records: gate.SourceRecords = {}
         for path in (self.harness / "Cargo.toml", self.harness / "Cargo.lock",
-                     self.root / "scripts/build/cargo_capacity_guard.py", self.root / "scripts/build/cargo_capacity_guard_lock.py"):
+                     self.root / "scripts/build/cargo_capacity_guard.py",
+                     self.root / "scripts/build/shared_capacity.py", self.root / "bun.lock"):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"unit committed source")
             self.source_records[str(path.relative_to(self.root))] = (gate.sha256(path), path.stat().st_size)
@@ -4450,7 +4452,7 @@ class CapacityBindingUnitTests(unittest.TestCase):
                 (("resolve", "nodes", 0, "deps", 0, "pkg"), "unknown"),
                 (("packages", 0, "version"), "0.2.0"), (("packages", 0, "source"), "git+other"),
                 (("packages", 1, "version"), "9.0.0"), (("packages", 1, "source"), "git+other"),
-                (("packages", 1, "manifest_path"), str(self.root / "Cargo.toml")),
+                (("packages", 1, "manifest_path"), str(self.root / "other-package/Cargo.toml")),
                 (("packages", 1, "targets", 0, "kind"), ["bin"]),
                 (("packages", 1, "targets", 0, "src_path"), str(self.harness / "src/main.rs")),
                 (("resolve", "nodes", 1, "features"), [False]),
@@ -4478,7 +4480,7 @@ class CapacityBindingUnitTests(unittest.TestCase):
             self.assertEqual(gate._object(proof["buildFinished"], "finished")["success"], True)
             cases: list[tuple[int, str, object]] = []
             for index in (0, 1):
-                cases.extend([(index, "package_id", "other"), (index, "manifest_path", str(self.root / "Cargo.toml")),
+                cases.extend([(index, "package_id", "other"), (index, "manifest_path", str(self.root / "other-package/Cargo.toml")),
                               (index, "profile", {"opt_level": "0", "test": False}),
                               (index, "profile", {"opt_level": "3", "test": True}),
                               (index, "profile", {"opt_level": "3", "test": 0}), (index, "fresh", 1),
@@ -4855,7 +4857,7 @@ class MeasurementLifecycleIntegrationTests(unittest.TestCase):
         self.assertIs(result["rawFdsClosed"], True)
         identity = gate._object(result["identity"], "identity")
         pid = gate._integer(identity["pid"], "pid")
-        self.assertFalse(typed_producer._measurement_group_exists(pid))
+        self.assertFalse(process_proof._measurement_group_exists(pid))
         self.assertEqual(identity["sessionId"], pid)
         self.assertEqual(identity["processGroupId"], pid)
         self.assertEqual(identity["parentPid"], os.getpid())
@@ -4886,9 +4888,9 @@ class MeasurementLifecycleIntegrationTests(unittest.TestCase):
         self.evidence()
 
     def test_actual_timeout_terminates_term_ignoring_child_and_preserves_raw(self) -> None:
-        limits = dict(typed_producer.MEASUREMENT_LIMITS)
+        limits = dict(process_proof.MEASUREMENT_LIMITS)
         limits["worker"] = 0.5
-        with patch.object(typed_producer, "MEASUREMENT_LIMITS", limits):
+        with patch.object(process_proof, "MEASUREMENT_LIMITS", limits):
             with self.assertRaises(subprocess.TimeoutExpired) as caught:
                 self.invoke("ignore")
         self.assertIn(b"fixture stdout", typed_producer._bytes(caught.exception.output, "stdout"))
@@ -5148,13 +5150,13 @@ class NativeCliOwnerHookTests(unittest.TestCase):
         used = record("4", "u")
         unknown = record("5", None)
         for raw in (text, record("txt", ""), record("3", "r")):
-            self.assertEqual(typed_producer._writable_raw_holders(raw, [identity]), [])
+            self.assertEqual(process_proof._writable_raw_holders(raw, [identity]), [])
         for raw in (writable, used, unknown, record("5", " "), record("txt", None)):
-            holders = typed_producer._writable_raw_holders(raw, [identity])
+            holders = process_proof._writable_raw_holders(raw, [identity])
             self.assertEqual(len(holders), 1)
 
         with self.assertRaisesRegex(ValueError, "raw FD observer identity differs"):
-            typed_producer._writable_raw_holders(record("txt", "", inode=identity[1] + 1), [identity])
+            process_proof._writable_raw_holders(record("txt", "", inode=identity[1] + 1), [identity])
 
     def test_escaped_session_holding_raw_is_failed_without_signalling_unknown_pid(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -5324,23 +5326,23 @@ class MeasurementLifecycleUnitTests(unittest.TestCase):
                 with self.subTest(value=value):
                     process.poll.return_value = value
                     with self.assertRaises(ValueError):
-                        typed_producer._measurement_exit(process)
+                        process_proof._measurement_exit(process)
             for value, exited in ((None, False), (0, True), (-9, True)):
                 with self.subTest(value=value):
                     process.poll.reset_mock()
                     process.poll.return_value = value
-                    self.assertIs(typed_producer._measurement_exit(process), exited)
+                    self.assertIs(process_proof._measurement_exit(process), exited)
                     process.poll.assert_called_once_with()
 
     def test_observation_failure_still_kills_and_reaps_owned_child(self) -> None:
         with patch.object(subprocess, "Popen") as constructor, \
-                patch.object(typed_producer, "_measurement_exit", side_effect=ValueError("identity differs")), \
+                patch.object(process_proof, "_measurement_exit", side_effect=ValueError("identity differs")), \
                 patch.object(os, "killpg") as group, \
-                patch.object(typed_producer, "_measurement_group_exists", return_value=False):
+                patch.object(process_proof, "_measurement_group_exists", return_value=False):
             process = constructor.return_value
             process.pid = 42
             with self.assertRaisesRegex(RuntimeError, "identity differs"):
-                typed_producer._close_measurement_group(process)
+                process_proof._close_measurement_group(process)
             self.assertEqual([call.args for call in group.call_args_list], [(42, signal.SIGTERM), (42, signal.SIGKILL)])
             process.kill.assert_called_once_with()
             process.wait.assert_called_once()
@@ -5350,16 +5352,16 @@ class MeasurementLifecycleUnitTests(unittest.TestCase):
     def test_permission_or_remaining_group_never_becomes_closed(self) -> None:
         for observed in (True, PermissionError(errno.EPERM, "denied")):
             with self.subTest(observed=observed), patch.object(subprocess, "Popen") as constructor, \
-                    patch.object(typed_producer, "_measurement_exit", return_value=True), \
+                    patch.object(process_proof, "_measurement_exit", return_value=True), \
                     patch.object(os, "killpg"), \
-                    patch.object(typed_producer, "MEASUREMENT_CLEANUP_SECONDS", 0.02), \
-                    patch.object(typed_producer, "_measurement_group_exists",
+                    patch.object(process_proof, "MEASUREMENT_CLEANUP_SECONDS", 0.02), \
+                    patch.object(process_proof, "_measurement_group_exists",
                                  side_effect=observed if isinstance(observed, Exception) else None,
                                  return_value=observed):
                 process = constructor.return_value
                 process.pid = 42
                 with self.assertRaisesRegex(RuntimeError, "cleanup deadline"):
-                    typed_producer._close_measurement_group(process)
+                    process_proof._close_measurement_group(process)
                 process.kill.assert_called_once_with()
                 process.wait.assert_called_once()
 
@@ -5398,7 +5400,7 @@ class MeasurementLifecycleUnitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             logs = root / "raw"
-            with patch.object(typed_producer, "_native_raw_fd_closure", return_value={"holders": []}) as closure:
+            with patch.object(process_proof, "_native_raw_fd_closure", return_value={"holders": []}) as closure:
                 with self.assertRaises(FileNotFoundError):
                     typed_producer._measurement_command(
                         [str(root / "missing-worker")], role="worker", log_directory=logs,

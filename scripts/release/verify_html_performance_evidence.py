@@ -161,7 +161,18 @@ def _cargo_capacity_guard() -> CargoCapacityGuard:
     build_directory = str(Path(__file__).resolve().parents[1] / "build")
     if build_directory not in sys.path:
         sys.path.insert(0, build_directory)
-    return cast(CargoCapacityGuard, importlib.import_module("cargo_capacity_guard"))
+    from shared_capacity import load_shared_capacity_module
+
+    return cast(CargoCapacityGuard, load_shared_capacity_module("cargo_capacity_guard"))
+
+
+def _parse_cargo_toml(text: str) -> object:
+    build_directory = str(Path(__file__).resolve().parents[1] / "build")
+    if build_directory not in sys.path:
+        sys.path.insert(0, build_directory)
+    from shared_capacity import parse_cargo_toml
+
+    return parse_cargo_toml(text)
 
 
 def guarded_build_argv(root: Path, harness: Path, cargo: Path, arm: str, state: Path,
@@ -1217,11 +1228,9 @@ RUNTIME_MANIFESTS = {
 
 
 def _runtime_lock_packages(harness: Path, *, historical_lock: tuple[bytes, str] | None = None) -> dict[str, JsonObject]:
-    from toml_loader import load_toml_parser
-
     raw, checksum = historical_lock if historical_lock is not None else ((harness / "Cargo.lock").read_bytes(), LOCK_SHA)
     require(hashlib.sha256(raw).hexdigest() == checksum, "common lock pin differs")
-    lock = _object(load_toml_parser().loads(raw.decode("utf8")), "common Cargo lock")
+    lock = _object(_parse_cargo_toml(raw.decode("utf8")), "common Cargo lock")
     packages = [p for p in _objects(lock["package"], "locked runtime packages")
                 if p.get("name") in {"katana-render-runtime", "katana-render-html"}]
     baseline = [p for p in packages if p.get("name") == "katana-render-runtime"
@@ -1238,15 +1247,13 @@ def _runtime_lock_packages(harness: Path, *, historical_lock: tuple[bytes, str] 
 def expected_build(root: Path, harness: Path, arm: str, metadata: JsonObject,
                    environment: Mapping[str, str], *,
                    historical_lock: tuple[bytes, str] | None = None) -> ExpectedBuild:
-    from toml_loader import load_toml_parser
-
     require(_integer(metadata["version"], "metadata schema version") == 1, "metadata schema differs")
     packages = _objects(metadata["packages"], "standalone Cargo packages")
     harness_packages = [p for p in packages if p.get("manifest_path") == str(harness / "Cargo.toml")
                         and p.get("name") == "krr-html-performance-harness"]
     require(len(harness_packages) == 1, "standalone manifest identity differs")
     selected_harness = harness_packages[0]
-    harness_manifest = _object(load_toml_parser().loads((harness / "Cargo.toml").read_text()), "harness manifest")
+    harness_manifest = _object(_parse_cargo_toml((harness / "Cargo.toml").read_text()), "harness manifest")
     harness_package = _object(harness_manifest["package"], "harness package")
     require(selected_harness["source"] is None
             and selected_harness.get("version") == _text(harness_package["version"], "harness version"),
@@ -1284,13 +1291,13 @@ def expected_build(root: Path, harness: Path, arm: str, metadata: JsonObject,
     else:
         require(runtime["source"] is None
                 and manifest == root / RUNTIME_MANIFESTS[expected_runtime_name], "candidate runtime origin differs")
-        manifest_value = _object(load_toml_parser().loads(manifest.read_text()), "candidate manifest")
+        manifest_value = _object(_parse_cargo_toml(manifest.read_text()), "candidate manifest")
         package = _object(manifest_value["package"], "candidate package")
         candidate_version = package["version"]
         if expected_runtime_name == "katana-render-runtime":
             inherited = _object(candidate_version, "candidate inherited version")
             require(inherited.get("workspace") is True, "candidate version is not inherited")
-            workspace = _object(load_toml_parser().loads((root / "Cargo.toml").read_text()), "root manifest")
+            workspace = _object(_parse_cargo_toml((root / "Cargo.toml").read_text()), "root manifest")
             workspace_package = _object(_object(workspace["workspace"], "workspace")["package"], "workspace package")
             candidate_version = workspace_package.get("version")
         require(candidate_version == locked["version"], "candidate version differs from fixed lock")

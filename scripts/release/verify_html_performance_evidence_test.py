@@ -1738,7 +1738,9 @@ class PerformanceEvidenceTest(unittest.TestCase):
     def _program_checkout(self, root: Path, commit_label: str | None = None, *,
                           mode_path: Path | None = None, executable: bool = False) -> JsonObject:
         gate._cargo_capacity_guard()
-        from cargo_capacity_guard_native_cli_observation import source_digest
+        from shared_capacity import load_shared_capacity_module
+
+        source_digest = load_shared_capacity_module("cargo_capacity_guard_records").source_digest
 
         if commit_label is not None:
             subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
@@ -3713,7 +3715,7 @@ class PerformanceEvidenceTest(unittest.TestCase):
     def test_current_harness_lock_matches_explicit_pin(self) -> None:
         fixture_lock = Path(__file__).resolve().parents[1] / "html/performance-harness/Cargo.lock"
         self.assertEqual(gate.sha256(fixture_lock), gate.LOCK_SHA)
-        host_load_validation.require_current_cpu_observer_sources(Path(__file__).resolve().parents[2])
+        host_load_validation.require_html_owner_cpu_observer_sources(Path(__file__).resolve().parents[2])
 
     def test_formal_verification_rejects_real_git_replace_refs(self) -> None:
         gate._verify_legacy_diagnostic(self.bundle, self.root)
