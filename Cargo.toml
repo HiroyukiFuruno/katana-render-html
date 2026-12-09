@@ -65,11 +65,11 @@ katana-render-support = { git = "https://github.com/HiroyukiFuruno/katana-render
 katana-js-runtime = { git = "https://github.com/HiroyukiFuruno/katana-js-runtime.git", rev = "8f9624707b08328d0754eb8460acdcd0fd47b617", features = ["test-support"] }
 katana-diagram-bridge = { git = "https://github.com/HiroyukiFuruno/katana-diagram-bridge.git", rev = "91ed387c850dbb7a25b14f4ca8a917a31f8e0a65", features = ["test-support"] }
 roxmltree = "0.21.2"
+rstest = { version = "0.29.1", default-features = false }
 rustybuzz = "0.20.1"
 katana-svg-engine = { git = "https://github.com/HiroyukiFuruno/katana-svg-engine.git", rev = "ab6002d8b2a7b3a93eb7a8ea2f1693bd9863cf15", features = ["test-support"] }
+tempfile = "=3.27.0"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFString", "CFURL"] }
 objc2-core-text = { version = "=0.3.2", default-features = false, features = ["CTFont", "CTFontDescriptor", "CTFontManager", "CTFontTraits", "objc2-core-graphics"] }
-rstest = { version = "0.29.1", default-features = false }
-tempfile = "=3.27.0"
