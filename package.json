@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@moonrepo/cli": "2.6.8",
     "@swc/core": "1.16.30",
     "katana-render-validation": "github:HiroyukiFuruno/katana-render-validation#5a7264ebc00f9b4ae2beb769f41c5a288dc645a8",

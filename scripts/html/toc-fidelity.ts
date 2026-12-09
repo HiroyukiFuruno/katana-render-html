@@ -170,7 +170,7 @@ function runtimeTestExecutable(value: JsonValue): string | undefined {
   if (typeof report.profile !== "object" || report.profile === null) return undefined;
   const target = report.target as Record<string, JsonValue>;
   const profile = report.profile as Record<string, JsonValue>;
-  if (target.name !== "katana_render_runtime" || profile.test !== true) return undefined;
+  if (target.name !== "katana_render_html" || profile.test !== true) return undefined;
   if (!Array.isArray(target.kind) || !target.kind.includes("lib")) return undefined;
   return report.executable;
 }
@@ -186,14 +186,14 @@ function buildReportExecutables(reportPath: string): string[] {
 
 function onlyBuildExecutable(candidates: string[]): string {
   if (candidates.length !== 1 || !candidates[0])
-    throw new Error("Expected one KRR runtime test executable");
+    throw new Error("Expected one katana-render-html test executable");
   return candidates[0];
 }
 
 export function tocBinaryPathFromBuildReport(reportPath: string): string {
   const executable = onlyBuildExecutable(buildReportExecutables(reportPath));
   if (!path.posix.isAbsolute(executable) && !path.win32.isAbsolute(executable))
-    throw new Error("Expected an absolute KRR runtime test executable");
+    throw new Error("Expected an absolute katana-render-html test executable");
   return executable;
 }
 

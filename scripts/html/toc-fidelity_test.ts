@@ -46,7 +46,7 @@ test("capture binary proof survives source removal and rejects altered bindings"
     JSON.stringify({
       reason: "compiler-artifact",
       executable: source,
-      target: { name: "katana_render_runtime", kind: ["lib"] },
+      target: { name: "katana_render_html", kind: ["lib"] },
       profile: { test: true },
     }),
   );
@@ -101,7 +101,7 @@ test("catalog freeze binds the selected build executable and refuses a reused de
     JSON.stringify({
       reason: "compiler-artifact",
       executable: source,
-      target: { name: "katana_render_runtime", kind: ["lib"] },
+      target: { name: "katana_render_html", kind: ["lib"] },
       profile: { test: true },
     }),
   );
@@ -132,7 +132,7 @@ test("catalog resume reuses prior frozen path and rejects a changed current buil
     JSON.stringify({
       reason: "compiler-artifact",
       executable: source,
-      target: { name: "katana_render_runtime", kind: ["lib"] },
+      target: { name: "katana_render_html", kind: ["lib"] },
       profile: { test: true },
     }),
   );
@@ -193,7 +193,7 @@ test("binary closure validates transported files without resolving logical paths
     JSON.stringify({
       reason: "compiler-artifact",
       executable: logical.source,
-      target: { name: "katana_render_runtime", kind: ["lib"] },
+      target: { name: "katana_render_html", kind: ["lib"] },
       profile: { test: true },
     }),
   );
@@ -275,7 +275,7 @@ test("selects exactly one runtime library test executable from Cargo output", ()
   const artifact = {
     reason: "compiler-artifact",
     executable,
-    target: { name: "katana_render_runtime", kind: ["lib"] },
+    target: { name: "katana_render_html", kind: ["lib"] },
     profile: { test: true },
   };
   const write = (items: JsonValue[]) =>

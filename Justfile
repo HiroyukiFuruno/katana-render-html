@@ -29,6 +29,10 @@ html-performance-lock-pin-check:
 browser-install:
     @if [[ "$(uname -s)" == "Linux" ]]; then bunx playwright install --with-deps chromium; else bunx playwright install chromium; fi
 
+# HTMLが所有するparser runtimeの生成結果を、固定済みの資産とバイト単位で照合する。
+runtime-bundle-check:
+    bun scripts/runtime-bundles/parser-body-onload-generation.ts --check
+
 html-interaction-check:
     mkdir -p "$(dirname '{{HTML_INTERACTION_REPORT}}')" "{{HTML_INTERACTION_OUTPUT}}"
     KRR_HTML_INTERACTION_REPORT="{{HTML_INTERACTION_REPORT}}" {{CARGO}} test --release --locked -p katana-render-html --lib interaction_state_is_derived_from_the_runtime_snapshot -- --nocapture
