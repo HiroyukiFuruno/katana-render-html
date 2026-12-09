@@ -8,6 +8,7 @@
     "@swc/core": "1.16.30",
     "katana-render-validation": "github:HiroyukiFuruno/katana-render-validation#5a7264ebc00f9b4ae2beb769f41c5a288dc645a8",
     "playwright": "1.65.2",
+    "typescript": "7.0.2",
     "zod": "4.6.7"
   }
 }
