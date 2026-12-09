@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import hashlib
 import json
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 from unittest.mock import patch
@@ -16,6 +17,39 @@ from verify_html_performance_evidence import GitQuery
 
 
 class HistoricalSourceMaterializationTest(unittest.TestCase):
+    def test_initial_split_reference_uses_only_the_fixed_krr_history(self) -> None:
+        old = materialization.SPLIT_INITIAL_REFERENCE
+        fixed = materialization.SPLIT_KRR_SOURCE
+        root = Path("/fixture")
+        calls: list[tuple[str, ...]] = []
+
+        def query(_root: Path, args: Sequence[str], _input: bytes | None, _text: bool) -> str:
+            call = tuple(args)
+            calls.append(call)
+            if call == ("merge-base", "--is-ancestor", old, "HEAD"):
+                raise subprocess.CalledProcessError(1, args)
+            if call == ("show", "HEAD:Cargo.toml"):
+                return '[package]\nname = "katana-render-html"\n'
+            if call == ("rev-parse", "--verify", fixed + "^{commit}"):
+                return fixed
+            if call == ("merge-base", "--is-ancestor", old, fixed):
+                return ""
+            raise ValueError("unexpected Git query")
+
+        self.assertEqual(materialization._reference_source_anchor(root, old, query), fixed)
+        self.assertIn(("merge-base", "--is-ancestor", old, fixed), calls)
+
+    def test_other_nondescendant_sources_keep_the_legacy_ancestry_requirement(self) -> None:
+        old = "0" * 40
+        root = Path("/fixture")
+
+        def query(_root: Path, args: Sequence[str], _input: bytes | None, _text: bool) -> str:
+            self.assertEqual(tuple(args), ("merge-base", "--is-ancestor", old, "HEAD"))
+            raise subprocess.CalledProcessError(1, args)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            materialization._reference_source_anchor(root, old, query)
+
     def test_selected_source_uses_shared_harness_authentication(self) -> None:
         selected = reference.ActiveReference("record", "a" * 40, "b" * 64, "c" * 64,
                                              {"lockSha256": "d" * 64})
@@ -41,7 +75,7 @@ class HistoricalSourceMaterializationTest(unittest.TestCase):
                  patch.object(materialization, "verify_harness_closure"):
                 self.assertEqual(materialization.verify_selected_source(
                     root, destination, selected, git_query=query), records)
-                harness.assert_called_once_with(root, selected.source_head, records, records, query)
+                harness.assert_called_once_with(root, selected.source_head, records, records, query, anchor="HEAD")
 
     def test_transported_source_proof_uses_git_tree_without_producer_host_path(self) -> None:
         selected = reference.ActiveReference("record", "a" * 40, "b" * 64, "c" * 64, {"lockSha256": "d" * 64})
@@ -80,7 +114,7 @@ class HistoricalSourceMaterializationTest(unittest.TestCase):
                     root, selected, pin, proof, Path("/producer/repo"), file_resolver=lambda _pin: controller,
                     git_query=query)
                 self.assertEqual(checked, records)
-                harness.assert_called_once_with(root, selected.source_head, records, records, query)
+                harness.assert_called_once_with(root, selected.source_head, records, records, query, anchor="HEAD")
                 altered = dict(proof)
                 altered["sourceRecords"] = [{**rows[0], "mode": "0755"}, rows[1]]
                 unsigned = {key: value for key, value in altered.items() if key != "digest"}

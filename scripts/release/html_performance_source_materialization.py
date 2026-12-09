@@ -5,13 +5,37 @@ import hashlib
 import json
 import os
 import stat
+import subprocess
+import tomllib
 from collections.abc import Callable, Sequence
 from pathlib import Path, PurePosixPath
 
 import html_performance_reference as reference
 import verify_html_performance_evidence as gate
-from html_performance_harness_dependency_closure import verify_harness_closure
-from html_performance_harness_equivalence import verify_harness_sources
+from html_performance_harness_dependency_closure import verify_harness_closure, verify_split_harness_closure
+from html_performance_harness_equivalence import verify_harness_sources, verify_owner_harness_sources
+
+
+SPLIT_INITIAL_REFERENCE = "a6b21479204f13feb41eeb3e668c97b0781ab7e0"
+SPLIT_KRR_SOURCE = "805d199265c015b515af11f3e5db640a59203d04"
+
+
+def _reference_source_anchor(root: Path, revision: str, git_query: gate.GitQuery | None) -> str:
+    try:
+        gate.git(root, "merge-base", "--is-ancestor", revision, "HEAD", git_query=git_query)
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1 or revision != SPLIT_INITIAL_REFERENCE:
+            raise
+    else:
+        return "HEAD"
+    manifest = tomllib.loads(gate.git(root, "show", "HEAD:Cargo.toml", git_query=git_query))
+    package = manifest.get("package")
+    gate.require(isinstance(package, dict) and package.get("name") == "katana-render-html",
+                 "initial split reference requires the HTML owner")
+    source = gate.git(root, "rev-parse", "--verify", SPLIT_KRR_SOURCE + "^{commit}", git_query=git_query).strip()
+    gate.require(source == SPLIT_KRR_SOURCE, "fixed KRR split source differs")
+    gate.git(root, "merge-base", "--is-ancestor", revision, source, git_query=git_query)
+    return source
 
 
 def _selection_value(selected: reference.ActiveReference) -> dict[str, object]:
@@ -117,15 +141,16 @@ def verify_transported_source_proof(root: Path, selected: reference.ActiveRefere
         return gate.git(path, *args, git_query=git_query)
     gate.require(reference.active_reference_at_commit(root, head, query) == selected,
                  "transported historical source is not the active reference")
-    gate.git(root, "merge-base", "--is-ancestor", selected.source_head, "HEAD", git_query=git_query)
+    anchor = _reference_source_anchor(root, selected.source_head, git_query)
     records = gate.committed_records(root, selected.source_head, git_query=git_query)
     gate.require(proof.get("sourceRecords") == _tree_records(root, selected.source_head, records, git_query),
                  "transported historical source records differ")
     current = gate.committed_records(root, git_query=git_query)
     lock = gate.HARNESS_ROOT + "Cargo.lock"
-    _verify_harness(root, selected.source_head, records, current, git_query)
+    _verify_harness(root, selected.source_head, records, current, git_query, anchor=anchor)
     old_lock = gate.git(root, "show", selected.source_head + ":" + lock, git_query=git_query).encode("utf8")
-    verify_harness_closure(old_lock, (root / lock).read_bytes(), selected.build_pins["lockSha256"])
+    verify_closure = verify_harness_closure if anchor == "HEAD" else verify_split_harness_closure
+    verify_closure(old_lock, (root / lock).read_bytes(), selected.build_pins["lockSha256"])
     return records
 
 
@@ -154,25 +179,34 @@ def _tree(root: Path, revision: str, git_query: gate.GitQuery | None) -> list[tu
 
 
 def _verify_harness(root: Path, old_head: str, old: gate.SourceRecords,
-                    current: gate.SourceRecords, git_query: gate.GitQuery | None) -> None:
+                    current: gate.SourceRecords, git_query: gate.GitQuery | None, *,
+                    anchor: str = "HEAD") -> None:
     old_modes = {name: mode for name, _, mode in _tree(root, old_head, git_query)
                  if name.startswith(gate.HARNESS_ROOT)}
-    current_modes = {name: mode for name, _, mode in _tree(root, "HEAD", git_query)
-                     if name.startswith(gate.HARNESS_ROOT)}
-    gate.require(bool(old_modes) and all(current_modes.get(name) == mode
+    reference_modes = {name: mode for name, _, mode in _tree(root, anchor, git_query)
+                       if name.startswith(gate.HARNESS_ROOT)}
+    gate.require(bool(old_modes) and all(reference_modes.get(name) == mode
                                         for name, mode in old_modes.items())
-                 and all(mode == 0o644 for name, mode in current_modes.items() if name not in old_modes),
+                 and all(mode == 0o644 for name, mode in reference_modes.items() if name not in old_modes),
                  "historical harness mode differs")
     def read(revision: str, path: str) -> bytes:
         value = gate._git_output(root, ("show", revision + ":" + path), git_query=git_query)
         if not isinstance(value, bytes):
             raise ValueError("harness Git blob is not binary")
         return value
-    verify_harness_sources(old, current, old_head, read)
+    if anchor == "HEAD":
+        verify_harness_sources(old, current, old_head, read)
+    else:
+        current_modes = {name: mode for name, _, mode in _tree(root, "HEAD", git_query)
+                         if name.startswith(gate.HARNESS_ROOT)}
+        gate.require(all(mode == reference_modes.get(name, 0o644)
+                         for name, mode in current_modes.items()), "owner harness mode differs")
+        fixed = gate.committed_records(root, anchor, git_query=git_query)
+        verify_owner_harness_sources(old, fixed, current, old_head, anchor, read)
 
 
 def _preflight_harness(root: Path, old_head: str, old_rows: list[tuple[str, str, int]],
-                       git_query: gate.GitQuery | None) -> None:
+                       git_query: gate.GitQuery | None, *, anchor: str = "HEAD") -> None:
     def records(rows: list[tuple[str, str, int]]) -> gate.SourceRecords:
         selected = [(name, oid) for name, oid, _ in rows
                     if name.startswith(gate.HARNESS_ROOT) and name != gate.HARNESS_ROOT + "Cargo.lock"]
@@ -184,7 +218,8 @@ def _preflight_harness(root: Path, old_head: str, old_rows: list[tuple[str, str,
             raise ValueError("harness Git batch is not binary")
         values = gate._committed_blob_records(payload, oids)
         return {name: value for (name, _), value in zip(selected, values, strict=True)}
-    _verify_harness(root, old_head, records(old_rows), records(_tree(root, "HEAD", git_query)), git_query)
+    _verify_harness(root, old_head, records(old_rows), records(_tree(root, "HEAD", git_query)),
+                    git_query, anchor=anchor)
 
 
 def materialize(root: Path, destination: Path, revision: str, *,
@@ -199,12 +234,12 @@ def materialize(root: Path, destination: Path, revision: str, *,
                  "historical destination must be a canonical temporary child")
     gate.require(not gate.git(root, "status", "--porcelain=v1", "--untracked-files=all", git_query=git_query),
                  "controller source must be clean")
-    gate.git(root, "merge-base", "--is-ancestor", revision, "HEAD", git_query=git_query)
+    anchor = _reference_source_anchor(root, revision, git_query)
     gate.require(gate.git(root, "rev-parse", "--verify", revision + "^{commit}",
                           git_query=git_query).strip() == revision,
                  "historical source commit differs")
     rows = _tree(root, revision, git_query)
-    _preflight_harness(root, revision, rows, git_query)
+    _preflight_harness(root, revision, rows, git_query, anchor=anchor)
     payload = gate._git_output(root, ("cat-file", "--batch"), git_query=git_query,
                                input_bytes="".join(oid + "\n" for _, oid, _ in rows).encode())
     if not isinstance(payload, bytes):
@@ -277,14 +312,15 @@ def verify_selected_source(root: Path, destination: Path, selected: reference.Ac
         return gate.git(path, *args, git_query=git_query)
     gate.require(reference.active_reference_at_commit(root, head, query) == selected,
                  "historical source is not the active reference")
-    gate.git(root, "merge-base", "--is-ancestor", selected.source_head, "HEAD", git_query=git_query)
+    anchor = _reference_source_anchor(root, selected.source_head, git_query)
     gate.require(destination.is_absolute() and destination.parent.resolve() == destination.parent
                  and destination.is_relative_to(root / "tmp") and destination != root / "tmp",
                  "historical source root is outside controller temporary directory")
     historical = verify_materialized(root, destination, selected.source_head, git_query=git_query)
     controller = gate.committed_records(root, git_query=git_query)
     lock = gate.HARNESS_ROOT + "Cargo.lock"
-    _verify_harness(root, selected.source_head, historical, controller, git_query)
-    verify_harness_closure((destination / lock).read_bytes(), (root / lock).read_bytes(),
-                           selected.build_pins["lockSha256"])
+    _verify_harness(root, selected.source_head, historical, controller, git_query, anchor=anchor)
+    verify_closure = verify_harness_closure if anchor == "HEAD" else verify_split_harness_closure
+    verify_closure((destination / lock).read_bytes(), (root / lock).read_bytes(),
+                   selected.build_pins["lockSha256"])
     return historical

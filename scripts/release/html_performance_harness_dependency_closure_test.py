@@ -8,7 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import html_performance_harness_dependency_closure as closure
-from html_performance_harness_dependency_closure import verify_harness_closure
+from html_performance_harness_dependency_closure import (
+    verify_harness_closure,
+    verify_split_harness_closure,
+)
 
 
 def _lock(shared_version: str = "1.0.0", sdk_version: str = "0.4.23",
@@ -37,7 +40,92 @@ def _utf8_iter_lock(version: str = "1.0.4") -> bytes:
     ).encode()
 
 
+def _split_locks() -> tuple[bytes, bytes]:
+    parent = _lock().replace(
+        b'name = "katana-render-runtime"\nversion = "0.4.23"\n',
+        b'name = "katana-render-runtime"\nversion = "0.4.23"\n'
+        b'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+        b'checksum = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"\n',
+        1,
+    )
+    current = parent.replace(
+        b'dependencies = ["serde 1.0.0", "katana-render-runtime 0.4.23"]',
+        b'dependencies = ["serde 1.0.0", "katana-render-runtime 0.4.23", '
+        b'"katana-render-html 0.4.26", "katana-render-support 0.1.0"]',
+        1,
+    )
+    current += (
+        b'\n[[package]]\nname = "katana-render-html"\nversion = "0.4.26"\n'
+        b'\n[[package]]\nname = "katana-render-support"\nversion = "0.1.0"\n'
+        b'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+        b'checksum = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"\n'
+    )
+    parent = parent.replace(
+        b'dependencies = ["serde 1.0.0", "katana-render-runtime 0.4.23"]',
+        b'dependencies = ["serde 1.0.0", "katana-render-runtime 0.4.23", "katana-render-runtime 0.4.24"]',
+        1,
+    ) + b'\n[[package]]\nname = "katana-render-runtime"\nversion = "0.4.24"\n'
+    return parent, current
+
+
 class HarnessDependencyClosureTest(unittest.TestCase):
+    def test_split_closure_accepts_three_explicit_sdk_identities(self) -> None:
+        parent, current = _split_locks()
+        verify_split_harness_closure(parent, current, hashlib.sha256(parent).hexdigest())
+
+    def test_split_closure_rejects_sdk_package_missing_from_direct_dependencies(self) -> None:
+        parent, current = _split_locks()
+        current = current.replace(b', "katana-render-support 0.1.0"]', b']', 1)
+        with self.assertRaisesRegex(ValueError, "direct SDK dependencies differ"):
+            verify_split_harness_closure(parent, current, hashlib.sha256(parent).hexdigest())
+
+    def test_split_closure_rejects_support_path_identity(self) -> None:
+        parent, current = _split_locks()
+        current = current.replace(
+            b'name = "katana-render-support"\nversion = "0.1.0"\n'
+            b'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+            b'checksum = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"',
+            b'name = "katana-render-support"\nversion = "0.1.0"',
+            1,
+        )
+        with self.assertRaisesRegex(ValueError, "identities are missing"):
+            verify_split_harness_closure(parent, current, hashlib.sha256(parent).hexdigest())
+
+    def test_split_closure_rejects_wrong_support_version_and_checksum(self) -> None:
+        parent, current = _split_locks()
+        wrong_version = current.replace(
+            b'name = "katana-render-support"\nversion = "0.1.0"',
+            b'name = "katana-render-support"\nversion = "0.1.1"',
+            1,
+        )
+        with self.assertRaisesRegex(ValueError, "does not resolve uniquely"):
+            verify_split_harness_closure(parent, wrong_version, hashlib.sha256(parent).hexdigest())
+        wrong_checksum = current.replace(b'checksum = "e' + b'e' * 63, b'checksum = "' + b'0' * 64, 1)
+        with self.assertRaisesRegex(ValueError, "non-zero"):
+            verify_split_harness_closure(parent, wrong_checksum, hashlib.sha256(parent).hexdigest())
+
+    def test_split_closure_rejects_runtime_checksum_drift(self) -> None:
+        parent, current = _split_locks()
+        wrong_runtime_checksum = current.replace(
+            b'checksum = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"',
+            b'checksum = "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"',
+            1,
+        )
+        with self.assertRaisesRegex(ValueError, "runtime SDK package differs"):
+            verify_split_harness_closure(
+                parent, wrong_runtime_checksum, hashlib.sha256(parent).hexdigest()
+            )
+
+    def test_split_closure_rejects_non_sdk_edge_to_any_split_sdk(self) -> None:
+        parent, current = _split_locks()
+        current = current.replace(
+            b'dependencies = ["shared 1.0.0"]',
+            b'dependencies = ["shared 1.0.0", "katana-render-support 0.1.0"]',
+            1,
+        )
+        with self.assertRaisesRegex(ValueError, "split SDK"):
+            verify_split_harness_closure(parent, current, hashlib.sha256(parent).hexdigest())
+
     def test_sdk_only_lock_changes_are_accepted(self) -> None:
         parent = _lock("1.0.0", "0.4.23", "1.0.0")
         current = _lock("1.0.0", "0.4.24", "2.0.0")

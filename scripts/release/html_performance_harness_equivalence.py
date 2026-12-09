@@ -13,6 +13,10 @@ MAIN = ROOT + "src/main.rs"
 RSS = ROOT + "src/rss.rs"
 PROBE = ROOT + "src/bin/diagram_resource_probe.rs"
 PROBE_TEST = ROOT + "tests/diagram_resource_probe.rs"
+NATIVE_FRAME_CAPTURE = ROOT + "src/native_frame_capture.rs"
+PROBE_FRAME = ROOT + "src/probe/frame.rs"
+PROBE_HTML_FIDELITY_TESTS = ROOT + "src/probe/html_fidelity_probe_tests.rs"
+PROBE_NAMES = ROOT + "src/probe/names.rs"
 LOCK = ROOT + "Cargo.lock"
 RETENTION = ROOT + "src/retention.rs"
 RETENTION_TEST = ROOT + "src/retention_tests.rs"
@@ -43,6 +47,13 @@ _RETENTION_TEST_MODULE = ('#[cfg(feature = "candidate")]\n'
 _PROBE_SHA256 = "8165e428addc3accc7e0938847013b6963a75723de0e903512ba2356d4bee75a"
 _CURRENT_PROBE = ("8106355f055cb8632f87e9e0faecb272c4f93676b199e5d06115e2da4cdcfddb", 7593)
 _CURRENT_PROBE_TEST = ("1c59361923af0ab1dff6e16a4d2ad9084bbf81df29f60d0765a3369a08df1a68", 4451)
+_KRR_EXAMPLES = "crates/katana-render-runtime/examples/"
+_OWNER_MOVED_FILES = {
+    NATIVE_FRAME_CAPTURE: _KRR_EXAMPLES + "html_fidelity_probe.rs",
+    PROBE_FRAME: _KRR_EXAMPLES + "probe/frame.rs",
+    PROBE_HTML_FIDELITY_TESTS: _KRR_EXAMPLES + "probe/html_fidelity_probe_tests.rs",
+    PROBE_NAMES: _KRR_EXAMPLES + "probe/names.rs",
+}
 
 # WHY: 入力planの同値なmatch化とテスト追加だけを、両端の実blobで固定する。
 _COVERAGE_DELTA = {
@@ -96,6 +107,45 @@ def _manifest_equivalent(old: bytes, current: bytes) -> None:
         raise ValueError("harness diagnostic target differs")
     if original != revised:
         raise ValueError("harness package settings differ")
+
+
+def _owner_manifest_equivalent(old: bytes, current: bytes) -> None:
+    """Bind the candidate to this checkout and shared support to its registry version."""
+    original = tomllib.loads(old.decode("utf8"))
+    revised = tomllib.loads(current.decode("utf8"))
+    if revised.pop("bin", None) is not None:
+        raise ValueError("owner harness diagnostic target was not removed")
+    if original.pop("bin", None) != [{"name": "diagram_resource_probe", "path": "src/bin/diagram_resource_probe.rs"}]:
+        raise ValueError("historical harness diagnostic target differs")
+    old_dependencies = original.pop("dependencies")
+    new_dependencies = revised.pop("dependencies")
+    old_candidate = old_dependencies.pop("candidate", None)
+    new_candidate = new_dependencies.pop("candidate", None)
+    if old_candidate != {"package": "katana-render-runtime", "path": "../../../crates/katana-render-runtime", "optional": True}:
+        raise ValueError("historical candidate dependency differs")
+    if new_candidate != {"package": "katana-render-html", "path": "../../../", "optional": True}:
+        raise ValueError("owner candidate dependency is not bound to the measured source")
+    if new_dependencies.pop("katana-render-support", None) != {"version": "=0.1.0", "registry": "crates-io"}:
+        raise ValueError("owner support dependency is not registry-bound")
+    if old_dependencies != new_dependencies or original != revised:
+        raise ValueError("owner harness package settings differ")
+
+
+def _owner_main_equivalent(old: bytes, current: bytes) -> None:
+    source = old.decode("utf8")
+    updated = _replace_once(
+        source,
+        '#[path = "../../../../crates/katana-render-runtime/examples/html_fidelity_probe.rs"]',
+        '#[path = "native_frame_capture.rs"]',
+    )
+    updated = _replace_once(
+        updated,
+        '#[path = "../../../../crates/katana-render-runtime/src/system/process.rs"]\nmod process;',
+        "use katana_render_support::process::ProcessService;",
+    )
+    updated = _replace_once(updated, "use process::ProcessService;\n", "")
+    if updated.encode() != current:
+        raise ValueError("owner harness main connection differs")
 
 
 def _main_equivalent(old: bytes, current: bytes, rss: bytes) -> None:
@@ -179,3 +229,30 @@ def verify_harness_sources(old: Records, current: Records, old_head: str, read: 
                        and (hashlib.sha256(test).hexdigest(), len(test)) == _CURRENT_PROBE_TEST)
     if not valid_probe:
         raise ValueError("harness diagnostic source differs")
+
+
+def verify_owner_harness_sources(old: Records, fixed: Records, current: Records,
+                                 old_head: str, fixed_head: str, read: ReadBlob) -> None:
+    """Verify old KRR -> fixed KRR -> owner without weakening historical checks."""
+    def fixed_read(revision: str, path: str) -> bytes:
+        return read(fixed_head if revision == "HEAD" else revision, path)
+
+    verify_harness_sources(old, fixed, old_head, fixed_read)
+    before = {p: v for p, v in fixed.items() if p.startswith(ROOT) and p != LOCK}
+    after = {p: v for p, v in current.items() if p.startswith(ROOT) and p != LOCK}
+    removed = set(before) - set(after)
+    additions = set(after) - set(before)
+    if removed != {PROBE, PROBE_TEST} or additions != set(_OWNER_MOVED_FILES):
+        raise ValueError("owner harness inventory differs")
+    common = set(before) & set(after)
+    allowed = {MANIFEST, MAIN}
+    if any(before[path] != after[path] for path in common if path not in allowed):
+        raise ValueError("owner harness source differs")
+    for path, original in _OWNER_MOVED_FILES.items():
+        moved = _checked_blob(read, "HEAD", path, current)
+        if moved != _checked_blob(read, fixed_head, original, fixed):
+            raise ValueError("owner moved harness source differs")
+    _owner_manifest_equivalent(_checked_blob(read, fixed_head, MANIFEST, fixed),
+                               _checked_blob(read, "HEAD", MANIFEST, current))
+    _owner_main_equivalent(_checked_blob(read, fixed_head, MAIN, fixed),
+                           _checked_blob(read, "HEAD", MAIN, current))

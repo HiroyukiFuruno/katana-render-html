@@ -22,6 +22,15 @@ def harness_sources(revision: str) -> dict[str, bytes]:
 
 class HarnessEquivalenceTest(unittest.TestCase):
     def setUp(self) -> None:
+        git_root = Path(__file__).resolve().parents[2]
+
+        def fixed_blob(path: str) -> bytes:
+            return subprocess.check_output(
+                ["git", "--no-replace-objects", "show",
+                 "805d199265c015b515af11f3e5db640a59203d04:" + path],
+                cwd=git_root,
+            )
+
         old_main = ("mod provenance;\nuse provenance::{arm_name, hex_digest, provenance};\n"
                     + equivalence._CONSTANTS
                     + "fn phase() { let peak_rss_bytes = peak_rss_bytes()?; }\n"
@@ -40,11 +49,10 @@ class HarnessEquivalenceTest(unittest.TestCase):
                         b'[[bin]]\nname = "diagram_resource_probe"\npath = "src/bin/diagram_resource_probe.rs"\n')
         other = equivalence.ROOT + "src/measurement.rs"
         self.old = {equivalence.MANIFEST: manifest, equivalence.MAIN: old_main.encode(), other: b"timing"}
-        probe = (Path(__file__).resolve().parents[2] / equivalence.PROBE).read_bytes()
+        probe = fixed_blob(equivalence.PROBE)
         self.current = {equivalence.MANIFEST: new_manifest, equivalence.MAIN: current_main.encode(),
                         equivalence.RSS: rss.encode(), equivalence.PROBE: probe,
-                        equivalence.PROBE_TEST: (Path(__file__).resolve().parents[2]
-                                                 / equivalence.PROBE_TEST).read_bytes(),
+                        equivalence.PROBE_TEST: fixed_blob(equivalence.PROBE_TEST),
                         other: b"timing"}
 
     def verify(self) -> None:
@@ -162,3 +170,66 @@ class HarnessEquivalenceTest(unittest.TestCase):
             b'default-run = "krr-html-performance-harness"', b'default-run = "diagram_resource_probe"')
         with self.assertRaises(ValueError):
             self.verify()
+
+    def test_owner_manifest_rejects_staging_path_until_registry_binding(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        old = subprocess.check_output(
+            ["git", "--no-replace-objects", "show", "805d199265c015b515af11f3e5db640a59203d04:" + equivalence.MANIFEST],
+            cwd=root,
+        )
+        current = (root / equivalence.MANIFEST).read_bytes()
+        owner_support = b'katana-render-support = { version = "=0.1.0", registry = "crates-io" }'
+        support_start = current.index(b"katana-render-support =")
+        support_end = current.index(b"\n", support_start)
+        manifest = current[:support_start] + owner_support + current[support_end:]
+        equivalence._owner_manifest_equivalent(old, manifest)
+        wrong = manifest.replace(b'path = "../../../"', b'version = "=0.4.26"')
+        with self.assertRaisesRegex(ValueError, "registry-bound"):
+            equivalence._owner_manifest_equivalent(old, manifest.replace(owner_support, b'katana-render-support = { path = "../../support" }'))
+        with self.assertRaisesRegex(ValueError, "measured source"):
+            equivalence._owner_manifest_equivalent(old, wrong)
+
+    def test_owner_main_accepts_only_mechanical_connection_rewrite(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        old = subprocess.check_output(
+            ["git", "--no-replace-objects", "show", "805d199265c015b515af11f3e5db640a59203d04:" + equivalence.MAIN],
+            cwd=root,
+        )
+        current = (root / equivalence.MAIN).read_bytes()
+        equivalence._owner_main_equivalent(old, current)
+
+    def test_owner_transition_preserves_original_probe_bytes(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        old_head = "a6b21479204f13feb41eeb3e668c97b0781ab7e0"
+        fixed_head = "805d199265c015b515af11f3e5db640a59203d04"
+        old = harness_sources(old_head)
+        fixed = harness_sources(fixed_head)
+        current = harness_sources("HEAD")
+        for path in equivalence._OWNER_MOVED_FILES.values():
+            fixed[path] = subprocess.check_output(
+                ["git", "--no-replace-objects", "show", fixed_head + ":" + path], cwd=root
+            )
+        manifest = current[equivalence.MANIFEST]
+        start = manifest.index(b"katana-render-support =")
+        end = manifest.index(b"\n", start)
+        current[equivalence.MANIFEST] = (
+            manifest[:start]
+            + b'katana-render-support = { version = "=0.1.0", registry = "crates-io" }'
+            + manifest[end:]
+        )
+        snapshots = {old_head: old, fixed_head: fixed, "HEAD": current}
+
+        def records(snapshot: dict[str, bytes]) -> equivalence.Records:
+            return {path: (hashlib.sha256(data).hexdigest(), len(data)) for path, data in snapshot.items()}
+
+        def read(revision: str, path: str) -> bytes:
+            return snapshots[revision][path]
+
+        equivalence.verify_owner_harness_sources(
+            records(old), records(fixed), records(current), old_head, fixed_head, read
+        )
+        current[equivalence.PROBE_FRAME] += b"\n"
+        with self.assertRaisesRegex(ValueError, "owner moved harness source differs"):
+            equivalence.verify_owner_harness_sources(
+                records(old), records(fixed), records(current), old_head, fixed_head, read
+            )

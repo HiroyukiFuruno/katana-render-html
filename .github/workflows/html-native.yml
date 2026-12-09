@@ -78,6 +78,13 @@ jobs:
           set -euo pipefail
           echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           python3 -c 'import tomllib; print("version=" + tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])' >> "$GITHUB_OUTPUT"
+      - name: Fetch the fixed KRR performance reference history
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: >-
+          git fetch --no-tags --no-recurse-submodules --no-write-fetch-head
+          https://github.com/HiroyukiFuruno/katana-render-runtime.git
+          805d199265c015b515af11f3e5db640a59203d04:refs/katana/html-split-source
       - name: Resolve release performance policy
         id: policy
         shell: bash
@@ -258,6 +265,14 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Fetch the fixed KRR performance reference history
+        if: startsWith(github.head_ref, 'release/v')
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: >-
+          git fetch --no-tags --no-recurse-submodules --no-write-fetch-head
+          https://github.com/HiroyukiFuruno/katana-render-runtime.git
+          805d199265c015b515af11f3e5db640a59203d04:refs/katana/html-split-source
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: startsWith(github.head_ref, 'release/v')
         with:
