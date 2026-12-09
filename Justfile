@@ -152,3 +152,5 @@ performance-harness-coverage-run:
 
 performance-coverage-result-check:
     python3 scripts/release/native_coverage_local_aggregate.py --repo "{{REPO_ROOT}}" --producer performance
+
+import 'scripts/html/fidelity.just'

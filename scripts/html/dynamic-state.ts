@@ -1,3 +1,11 @@
+export type DynamicViewport = { width: number; height: number };
+
+export const DYNAMIC_VIEWPORTS = [
+  { width: 1280, height: 900 },
+  { width: 960, height: 720 },
+  { width: 620, height: 900 },
+] as const;
+
 export type JsonValue =
   | null
   | boolean

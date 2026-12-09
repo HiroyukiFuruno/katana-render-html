@@ -4,7 +4,13 @@ import path from "node:path";
 import { chromium, type Page } from "playwright";
 import { validateFontProvenance } from "./coretext-font-provenance";
 import { applyEventsInteraction } from "./dynamic-events";
-import { assertExpectedStateMatches, type JsonValue, specForDynamicCase } from "./dynamic-state";
+import {
+  assertExpectedStateMatches,
+  DYNAMIC_VIEWPORTS,
+  type DynamicViewport,
+  type JsonValue,
+  specForDynamicCase,
+} from "./dynamic-state";
 import {
   type CatalogCase,
   type FeatureCaseResult,
@@ -19,13 +25,7 @@ import {
   sha256File,
 } from "./reference-capture";
 
-export type DynamicViewport = { width: number; height: number };
-
-export const DYNAMIC_VIEWPORTS = [
-  { width: 1280, height: 900 },
-  { width: 960, height: 720 },
-  { width: 620, height: 900 },
-] as const;
+export { DYNAMIC_VIEWPORTS, type DynamicViewport } from "./dynamic-state";
 
 export async function captureDynamicStatePair(
   fixture: string,

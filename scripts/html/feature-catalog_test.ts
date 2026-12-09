@@ -3,8 +3,12 @@ import path from "node:path";
 import type { Page } from "playwright";
 import { expect, test } from "playwright/test";
 import { applyEventsInteraction } from "./dynamic-events";
-import { DYNAMIC_VIEWPORTS } from "./dynamic-fidelity";
-import { assertExpectedStateMatches, type JsonValue, specForDynamicCase } from "./dynamic-state";
+import {
+  assertExpectedStateMatches,
+  DYNAMIC_VIEWPORTS,
+  type JsonValue,
+  specForDynamicCase,
+} from "./dynamic-state";
 import {
   assertCatalogComplete,
   assertFeatureResultReportsComplete,
@@ -16,7 +20,7 @@ import {
   readFeatureResults,
 } from "./feature-catalog";
 import { TOC_LINK_SELECTOR } from "./scroll-coverage";
-import { inspectChromeCatalogBoundary } from "./visual-state-fidelity";
+import { inspectChromeCatalogBoundary } from "./chrome-catalog-boundary";
 
 const root = path.resolve("tests/fixtures/html");
 const tocSelectorFixture = path.resolve("tests/fixtures/html-harness/toc-selector-contract.html");

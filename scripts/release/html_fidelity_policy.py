@@ -13,12 +13,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = Path("scripts/release/html-fidelity-policy.json")
 SOURCE_PATHS = (
-    Path(".github/workflows/test-and-build.yml"), Path("scripts/release/verify_ci_quality_evidence.py"),
+    Path(".github/workflows/html-native.yml"),
     POLICY_PATH, Path("scripts/release/html_fidelity_policy.py"), Path("Justfile"),
+    Path("scripts/html/fidelity.just"), Path("scripts/html/playwright.config.ts"),
     Path("scripts/html/fidelity-suite.ts"), Path("scripts/html/interim-feature-results.ts"),
     Path("scripts/html/fidelity-acceptance-cli.ts"),
     Path("scripts/html/feature-catalog.ts"), Path("scripts/html/fidelity-phase.ts"),
-    Path("scripts/html/dynamic-fidelity.ts"), Path("scripts/html/visual-state-fidelity.ts"),
+    Path("scripts/html/dynamic-fidelity.ts"), Path("scripts/html/dynamic-state.ts"),
+    Path("scripts/html/visual-state-fidelity.ts"), Path("scripts/html/chrome-catalog-boundary.ts"),
+    Path("scripts/html/writing_mode_geometry_browser_test.ts"),
     Path("tests/fixtures/html/feature-catalog.json"),
 )
 
@@ -78,9 +81,9 @@ def select_html_policy(version: str, source_ref: str, root: Path = ROOT) -> dict
 
 def workspace_version(root: Path = ROOT) -> str:
     import tomllib
-    value = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    value = tomllib.loads((root / "Cargo.toml").read_text())["package"]["version"]
     if not isinstance(value, str):
-        raise ValueError("workspace version is not a string")
+        raise ValueError("HTML package version is not a string")
     return value
 
 

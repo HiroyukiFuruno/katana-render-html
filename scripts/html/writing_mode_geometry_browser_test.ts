@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { expect, type Page, test } from "playwright/test";
 
 type CharacterBox = { x: number; y: number; width: number; height: number };
@@ -13,14 +13,22 @@ const cases = [
   { name: "vertical-lr", writingMode: "vertical-lr", columnDirection: "ltr" },
 ] as const;
 
-const oracleFont = readFileSync(
-  new URL(
-    "../../tests/fixtures/svg-engine/upstream/resvg/tests/fonts/MPLUS1p-Regular.ttf",
-    import.meta.url,
-  ),
-).toString("base64");
+// SVGの所有リポジトリにある固定KRRと同じ書体でChromeの基準を作る。
+const oracleFontUrl =
+  "https://raw.githubusercontent.com/HiroyukiFuruno/katana-svg-engine/ab6002d8b2a7b3a93eb7a8ea2f1693bd9863cf15/tests/svg-engine-fixtures/upstream/resvg/tests/fonts/MPLUS1p-Regular.ttf";
+const oracleFontSha256 = "c6a5f15dcbce870497c580de7fa578a75eb8846d2b5603a65eb8fb69ab949892";
 
-async function readWritingModeGeometry(page: Page, writingMode: string) {
+async function loadOracleFont(): Promise<string> {
+  const response = await fetch(oracleFontUrl);
+  if (!response.ok) throw new Error(`writing oracle font download failed: ${response.status}`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (createHash("sha256").update(bytes).digest("hex") !== oracleFontSha256) {
+    throw new Error("writing oracle font checksum differs from the fixed input");
+  }
+  return bytes.toString("base64");
+}
+
+async function readWritingModeGeometry(page: Page, writingMode: string, oracleFont: string) {
   await page.setContent(`
     <style>
       @font-face {
@@ -66,9 +74,10 @@ function indexedCharacters(geometry: WritingModeGeometry) {
 test("independent Chrome Range geometry preserves vertical column progression", async ({
   page,
 }) => {
+  const oracleFont = await loadOracleFont();
   const geometries = new Map<(typeof cases)[number], WritingModeGeometry>();
   for (const testCase of cases) {
-    geometries.set(testCase, await readWritingModeGeometry(page, testCase.writingMode));
+    geometries.set(testCase, await readWritingModeGeometry(page, testCase.writingMode, oracleFont));
   }
 
   for (const testCase of cases) {
@@ -90,7 +99,7 @@ test("independent Chrome Range geometry preserves vertical column progression", 
     else expect(fifth.x).toBeGreaterThan(first.x);
   }
 
-  const horizontal = await readWritingModeGeometry(page, "horizontal-tb");
+  const horizontal = await readWritingModeGeometry(page, "horizontal-tb", oracleFont);
   const { first, second, fifth } = indexedCharacters(horizontal);
   expect(horizontal.writingMode).toBe("horizontal-tb");
   expect(horizontal.characters).toHaveLength(8);

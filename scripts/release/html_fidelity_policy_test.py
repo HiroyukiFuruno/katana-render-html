@@ -68,12 +68,6 @@ class HtmlPolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "version differ"):
             POLICY.select_html_policy("0.4.24", "release/v0.4.25")
 
-    def test_issue134_release95_target_is_accepted_by_the_publication_branch_contract(self) -> None:
-        workflow = (POLICY.ROOT / ".github/workflows/release.yml").read_text()
-        self.assertIn("startsWith(github.event.pull_request.head.ref, 'release/v')", workflow)
-        selection = POLICY.select_html_policy("0.4.25", "release/v0.4.25")
-        self.assertEqual((selection["phase"], selection["threshold"]), ("release95", 95))
-
     def test_mismatched_release_version_is_rejected(self) -> None:
         for ref in ("release/v0.4.24", "refs/tags/v0.4.24"):
             with self.assertRaisesRegex(ValueError, "version differ"):

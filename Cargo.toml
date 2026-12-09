@@ -28,6 +28,10 @@ opt-level = 2
 [lib]
 path = "src/lib.rs"
 
+[[example]]
+name = "html_fidelity_probe"
+path = "examples/html_fidelity_probe.rs"
+
 [[test]]
 name = "html_consumer"
 path = "tests/html_consumer.rs"
