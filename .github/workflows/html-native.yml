@@ -43,4 +43,5 @@ jobs:
         run: >-
           cargo test --locked --lib
           renderer::backends::html_interactive::layout_paint_lines::vertical::tests::
-      - run: cargo test --locked --all-targets --all-features
+      # KRR の既存 CI と同じ並列度で、実セッションの時間制約を検証する。
+      - run: cargo test --locked --all-targets --all-features -- --test-threads=1
