@@ -23,7 +23,7 @@ fn platform_token(text: &str, family: &str) -> Result<Option<HtmlTextMeasurement
         if token.is_some() || usable {
             return Err("Windows token policy requires no durable token".to_string());
         }
-        return Ok(None);
+        Ok(None)
     }
     #[cfg(not(target_os = "windows"))]
     {

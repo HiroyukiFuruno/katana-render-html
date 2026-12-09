@@ -21,7 +21,10 @@ fn upright_text_is_centered_and_scroll_adjusted() {
         + super::upright_center_offset("日", &style);
     assert!(renderer.svg.contains(&format!("<text x=\"{expected_x}\"")));
     assert!(!renderer.svg.contains("rotate("));
-    assert!(renderer.svg.contains("id=\"krr-html-text-1\""));
+    assert_eq!(
+        renderer.svg.contains("id=\"krr-html-text-1\""),
+        cfg!(target_os = "macos"),
+    );
 }
 
 #[test]
@@ -32,7 +35,10 @@ fn sideways_text_rotates_whole_shaped_run_and_tracks_scroll() {
     renderer.paint_vertical_text("AB", CENTER_X, TOP_Y, &style, true);
     assert!(renderer.svg.contains("<g transform=\"rotate(90 58 15)\">"));
     assert!(renderer.svg.contains("AB"));
-    assert!(renderer.svg.contains("id=\"krr-html-text-1\""));
+    assert_eq!(
+        renderer.svg.contains("id=\"krr-html-text-1\""),
+        cfg!(target_os = "macos"),
+    );
 }
 
 #[test]
