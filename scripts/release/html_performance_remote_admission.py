@@ -37,7 +37,7 @@ def verify_authenticated_remote(directory: Path, archive: Path, root: Path, repo
     build = evidence.validate_remote_candidate_build(transported, root, candidate.get("build_artifact_ref"), head)
     gate.require(candidate.get("binary_sha256") == build["binarySha256"]
                  and candidate.get("source_snapshot_sha256") == build["sourceSnapshotSha256"]
-                 and candidate.get("lock_sha256") == gate.LOCK_SHA,
+                 and candidate.get("lock_sha256") == build["lockSha256"],
                  "remote candidate arm differs from its build proof")
     contract = gate._object(first.get("referenceParent", {}), "remote reference contract")
     if contract.get("referenceKind") == "fresh-history-source":

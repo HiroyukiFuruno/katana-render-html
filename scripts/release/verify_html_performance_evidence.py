@@ -2726,7 +2726,7 @@ def _source_contract_v3(
     original = {**expected, "sourcePair": nested}
     return source_contract(bundle, root, original, git_query=git_query,
                            validated_builds=validated_builds, reuse_context=reuse_context,
-                           shared_source=shared_source)
+                           shared_source=shared_source, allow_owner_lock=False)
 
 
 def source_contract(bundle: Bundle, root: Path, expected: JsonObject, *,
@@ -2735,7 +2735,8 @@ def source_contract(bundle: Bundle, root: Path, expected: JsonObject, *,
                     reuse_context: object = None,
                     shared_source: SharedCurrentSource | None = None,
                     epoch_validation: SourceEpochV3Validation | None = None,
-                    memory_policy_version: str | None = None) -> SourceContract:
+                    memory_policy_version: str | None = None,
+                    allow_owner_lock: bool = True) -> SourceContract:
     contract = _object(expected["sourcePair"], "source pair")
     if contract.get("schema") == "krr-html-performance-source-epoch-v3":
         return _source_contract_v3(bundle, root, expected, epoch_validation, git_query=git_query,
@@ -2755,10 +2756,16 @@ def source_contract(bundle: Bundle, root: Path, expected: JsonObject, *,
     rows = snapshot["records"]
     actual = records_map(rows)
     require(set(actual) == set(saved) and all(actual[p] == value for p, value in saved.items()), "snapshot source subset/extra")
-    require(actual[HARNESS_ROOT + "Cargo.lock"][0] == LOCK_SHA, "harness lock differs")
     require(snapshot["digest"] == hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest(), "snapshot digest differs")
     snapshot_ref = _object(contract["snapshot"], "source snapshot reference")
+    lock_sha = actual[HARNESS_ROOT + "Cargo.lock"][0]
     expected_baseline = baseline_arm_id(expected)
+    if lock_sha != LOCK_SHA:
+        candidate = (validated_builds or {}).get("candidate", {})
+        require(allow_owner_lock and expected_baseline != DEFAULT_BASELINE_ARM_ID
+                and candidate.get("head") == before["head"]
+                and candidate.get("sourceSnapshotSha256") == snapshot_ref["sha256"]
+                and candidate.get("lockSha256") == lock_sha, "harness lock differs")
     for raw_arm, arm_value in _object(expected["arms"], "expected arms").items():
         arm = _object(arm_value, "expected arm")
         if raw_arm == expected_baseline and expected_baseline != DEFAULT_BASELINE_ARM_ID:
@@ -2770,7 +2777,7 @@ def source_contract(bundle: Bundle, root: Path, expected: JsonObject, *,
                     "reference parent build provenance differs")
         else:
             require(arm["source_snapshot_sha256"] == snapshot_ref["sha256"]
-                    and arm["lock_sha256"] == LOCK_SHA, "shared build provenance differs")
+                    and arm["lock_sha256"] == lock_sha, "shared build provenance differs")
     return {"head": _text(before["head"], "source HEAD"), "source": saved, "snapshot": _text(snapshot_ref["sha256"], "snapshot SHA256")}
 
 

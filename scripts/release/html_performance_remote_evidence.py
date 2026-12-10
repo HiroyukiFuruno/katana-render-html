@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
+import html_performance_owner_lock
 import html_performance_reference as reference_domain
 from verify_html_performance_evidence import (
     Bundle, ExpectedBuild, FileReader, GitQuery, HARNESS_ROOT, HistoricalBuildReader, JsonObject, LOCK_SHA,
@@ -97,10 +98,21 @@ def validate_remote_candidate_build(bundle: FileReader, root: Path, reference: o
                 "remote fresh source proof differs")
     else:
         require(proof.get("referenceRole") is None, "unknown remote build role")
-    require(sha256(root / HARNESS_ROOT / "Cargo.lock") == LOCK_SHA, "current lock pin differs")
+    historical_lock = (None if historical is None else
+                       selected_historical_lock(root, historical))
+    owner_lock: tuple[bytes, str] | None = None
+    current_lock_sha = sha256(root / HARNESS_ROOT / "Cargo.lock")
+    if current_lock_sha != LOCK_SHA:
+        require(historical is None or proof.get("referenceRole") == "fresh-history-source",
+                "current lock pin differs")
+        admitted_lock = html_performance_owner_lock.admit_owner_harness_lock(root)
+        require(admitted_lock[1] == current_lock_sha, "current lock pin differs")
+        if historical is None:
+            require(proof.get("lockSha256") == admitted_lock[1], "unapproved owner harness lock")
+            owner_lock = admitted_lock
     return _validate_transported_candidate_body(
         bundle, proof_path, proof, head, records, logical_root, controller_root,
-        root / HARNESS_ROOT, historical_lock=(None if historical is None else selected_historical_lock(root, historical)),
+        root / HARNESS_ROOT, historical_lock=historical_lock, owner_lock=owner_lock,
     )
 
 
@@ -108,8 +120,12 @@ def _validate_transported_candidate_body(
     bundle: FileReader, proof_path: Path, proof: JsonObject, head: str,
     records: dict[str, tuple[str, int]], logical_root: Path, controller_root: Path, harness_root: Path, *,
     historical_lock: tuple[bytes, str] | None,
+    owner_lock: tuple[bytes, str] | None = None,
 ) -> JsonObject:
-    lock_sha = LOCK_SHA if historical_lock is None else historical_lock[1]
+    require(not (historical_lock is not None and owner_lock is not None),
+            "historical and owner locks cannot be combined")
+    selected_lock = historical_lock if historical_lock is not None else owner_lock
+    lock_sha = LOCK_SHA if selected_lock is None else selected_lock[1]
     snapshot_ref = _object(proof.get("sourceSnapshotRef"), "remote source snapshot")
     snapshot = bundle.json(snapshot_ref)
     rows = _array(snapshot.get("records"), "remote source records")
@@ -146,7 +162,9 @@ def _validate_transported_candidate_body(
     harness = _object(proof.get("expectedHarness"), "remote expected harness")
     runtime = dict(_object(proof.get("expectedRuntime"), "remote expected runtime"))
     features = runtime.pop("resolvedFeatures", None)
-    locked_runtime = _runtime_lock_packages(harness_root, historical_lock=historical_lock)["candidate"]
+    locked_runtime = _runtime_lock_packages(
+        harness_root, historical_lock=historical_lock, owner_lock=owner_lock,
+    )["candidate"]
     runtime_name = _text(locked_runtime["name"], "locked remote candidate name")
     runtime_manifest = RUNTIME_MANIFESTS[runtime_name]
     require(metadata.get("version") == 1 and metadata.get("workspace_root") == str(logical_harness)

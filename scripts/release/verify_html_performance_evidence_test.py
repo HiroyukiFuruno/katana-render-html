@@ -1604,6 +1604,10 @@ class PerformanceEvidenceTest(unittest.TestCase):
         import html_performance_epoch_reuse as epoch
 
         expected = gate.read_json(self.expected_paths[0])
+        fixed_lock_sha = gate.sha256(self.root / gate.HARNESS_ROOT / "Cargo.lock")
+        self.enterContext(patch.object(gate, "LOCK_SHA", fixed_lock_sha))
+        for arm in json_object(expected["arms"]).values():
+            json_object(arm)["lock_sha256"] = fixed_lock_sha
         old_pair = json_object(expected["sourcePair"])
         original = gate.Bundle(self.bundle)
         fixed_source = original.json(old_pair["before"])
@@ -3184,6 +3188,39 @@ class PerformanceEvidenceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "historical lock pin differs"):
                 remote_evidence.validate_remote_candidate_build(bundle, self.root, ref, self.head, historical=wrong)
 
+    def test_remote_candidate_requires_the_admitted_owner_and_snapshot_lock(self) -> None:
+        expected = gate.read_json(self.expected_paths[0])
+        pair = gate._object(expected["sourcePair"], "source pair")
+        lock = (self.root / gate.HARNESS_ROOT / "Cargo.lock").read_bytes()
+        owner_sha = hashlib.sha256(lock).hexdigest()
+        path = gate.HARNESS_ROOT + "Cargo.lock"
+        for index, (proof_sha, snapshot_sha, error) in enumerate((
+            (owner_sha, owner_sha, "remote tool launcher"),
+            ("f" * 64, "f" * 64, "unapproved owner harness lock"),
+            (owner_sha, "f" * 64, "remote candidate source snapshot differs"),
+        )):
+            with self.subTest(proof_lock=proof_sha, snapshot_lock=snapshot_sha):
+                source = gate.Bundle(self.bundle).json(pair["before"])
+                records = gate.current_source(self.root, source)
+                snapshot_records = {**records, path: (snapshot_sha, len(lock))}
+                rows = [{"path": name, "sha256": checksum, "size": size}
+                        for name, (checksum, size) in snapshot_records.items()]
+                snapshot = self.add_file(f"/remote/owner/snapshot-{index}", f"remote/owner/snapshot-{index}", {
+                    "records": rows, "digest": hashlib.sha256(json.dumps(
+                        rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+                })
+                ref = self.add_file(f"/remote/owner/build-{index}", f"remote/owner/build-{index}", {
+                    "schema": "krr-html-performance-build-artifact-v3", "arm": "candidate", "buildExit": 0,
+                    "lockSha256": proof_sha, "sourceBeforeRef": pair["before"], "sourceSnapshotRef": snapshot,
+                })
+                self.save_transport()
+                with (patch.object(remote_evidence, "LOCK_SHA", "0" * 64),
+                      patch.object(gate.html_performance_owner_lock, "admit_owner_harness_lock",
+                                   return_value=(lock, owner_sha)) as admit,
+                      self.assertRaisesRegex(ValueError, error)):
+                    remote_evidence.validate_remote_candidate_build(gate.Bundle(self.bundle), self.root, ref, self.head)
+                admit.assert_called_once_with(self.root)
+
     def test_fresh_reference_source_proof_inputs_are_bound_to_measurement_context(self) -> None:
         fields = ("controllerSourceBeforeRef", "selectedSourceProofRef", "sourceBeforeRef", "sourceSnapshotRef")
         pins = [self.add_file(f"/fresh/{field}.json", f"fresh/{field}.json", {"field": field}) for field in fields]
@@ -4071,6 +4108,10 @@ class PerformanceEvidenceTest(unittest.TestCase):
         bundle = gate.Bundle(self.bundle)
         expected = bundle.json(gate._object(gate._objects(bundle.manifest["attempts"], "attempts")[0],
                                             "first attempt")["expected"])
+        legacy_lock_sha = gate.sha256(self.root / gate.HARNESS_ROOT / "Cargo.lock")
+        self.enterContext(patch.object(gate, "LOCK_SHA", legacy_lock_sha))
+        for arm in json_object(expected["arms"]).values():
+            json_object(arm)["lock_sha256"] = legacy_lock_sha
         pair = gate._object(expected["sourcePair"], "source pair")
         before = bundle.json(pair["before"])
         shared = gate.SharedCurrentSource(self.root, self.head, gate.current_source(self.root, before),
@@ -4083,6 +4124,37 @@ class PerformanceEvidenceTest(unittest.TestCase):
             return {**value, "digest": "0" * 64} if reference == snapshot_ref else value
         with patch.object(bundle, "json", side_effect=changed_snapshot), self.assertRaisesRegex(ValueError, "snapshot digest differs"):
             gate.source_contract(bundle, self.root, expected, shared_source=shared)
+
+    def test_source_contract_requires_the_verified_owner_build_and_separate_historical_lock(self) -> None:
+        bundle = gate.Bundle(self.bundle)
+        expected = gate.read_json(self.expected_paths[0])
+        pair = gate._object(expected["sourcePair"], "source pair")
+        snapshot = gate._object(pair["snapshot"], "source snapshot")
+        owner_sha = gate.sha256(self.root / gate.HARNESS_ROOT / "Cargo.lock")
+        role = "fresh-history-source-active"
+        historical = {"sourceSnapshotSha256": "b" * 64, "lockSha256": "c" * 64}
+        candidate = {"head": self.head, "sourceSnapshotSha256": snapshot["sha256"], "lockSha256": owner_sha}
+        expected["referenceParent"] = {"role": role, "armId": role, "referenceKind": "fresh-history-source",
+                                       "recordId": "active", "originalArm": "candidate", "publishedSdk": False}
+        arms: JsonObject = {
+            "candidate": {"source_snapshot_sha256": snapshot["sha256"], "lock_sha256": owner_sha},
+            role: {"source_snapshot_sha256": historical["sourceSnapshotSha256"],
+                   "lock_sha256": historical["lockSha256"]},
+        }
+        expected["arms"] = arms
+        with patch.object(canonical_gate, "LOCK_SHA", "0" * 64):
+            valid = {"baseline": historical, "candidate": candidate}
+            self.assertEqual(gate.source_contract(bundle, self.root, expected, validated_builds=valid)["head"], self.head)
+            for key in ("head", "sourceSnapshotSha256", "lockSha256"):
+                with self.subTest(candidate_field=key), self.assertRaisesRegex(ValueError, "harness lock differs"):
+                    gate.source_contract(bundle, self.root, expected, validated_builds={
+                        **valid, "candidate": {**candidate, key: "0" * 64},
+                    })
+            with self.assertRaisesRegex(ValueError, "harness lock differs"):
+                gate.source_contract(bundle, self.root, expected, validated_builds=valid, allow_owner_lock=False)
+            gate._object(arms[role], "historical arm")["lock_sha256"] = owner_sha
+            with self.assertRaisesRegex(ValueError, "reference parent build provenance differs"):
+                gate.source_contract(bundle, self.root, expected, validated_builds=valid)
 
     def test_current_source_change_and_untracked_extra_fail(self) -> None:
         (self.root / "source.rs").write_text("changed")
@@ -4905,14 +4977,15 @@ class PerformanceAcquisitionTest(unittest.TestCase):
         first = gate.read_json(self.fixture.expected_paths[0])
         candidate = gate._object(gate._object(first["arms"], "fixture arms")["candidate"], "candidate arm")
         build: JsonObject = {"binarySha256": candidate["binary_sha256"],
-                             "sourceSnapshotSha256": candidate["source_snapshot_sha256"]}
+                             "sourceSnapshotSha256": candidate["source_snapshot_sha256"],
+                             "lockSha256": candidate["lock_sha256"]}
         result: JsonObject = {"head": self.fixture.head, "performanceNonregression": True,
                               "memoryPolicyVersion": "html-memory-v6",
                               "htmlStage90": {"acceptance": True, "fontIdentityEquivalence": "established"}}
         with patch.object(attestation, "verify_remote_attestation"), \
              patch.object(remote_evidence, "extract_remote_transport"), \
              patch.object(remote_evidence, "validate_producer_verification_receipt", return_value=result), \
-             patch.object(remote_evidence, "validate_remote_candidate_build", return_value=build), \
+             patch.object(remote_evidence, "validate_remote_candidate_build", return_value=build) as validate_build, \
              patch.object(remote_evidence, "validate_remote_history_baseline", return_value={}), \
              patch.object(canonical_gate, "_require_catalog_attempt_set"), \
              patch.object(canonical_gate, "_verify", return_value=result) as verify:
@@ -4922,6 +4995,12 @@ class PerformanceAcquisitionTest(unittest.TestCase):
             self.assertEqual(verified, result)
             self.assertIsInstance(verify.call_args.kwargs["remote_context"], remote_admission.RemoteEvidenceContext)
             self.assertEqual(verify.call_args.kwargs["memory_policy_version"], "html-memory-v6")
+            validate_build.return_value = {**build, "lockSha256": "f" * 64}
+            with self.assertRaisesRegex(ValueError, "remote candidate arm differs from its build proof"):
+                remote_admission.verify_authenticated_remote(
+                    self.fixture.bundle, self.fixture.root / "artifact.zip", self.fixture.root,
+                    self.repository, {}, "artifact", self.fixture.head)
+            validate_build.return_value = build
             verify.return_value = {**result, "head": "b" * 40}
             with self.assertRaisesRegex(ValueError, "remote formal result differs"):
                 remote_admission.verify_authenticated_remote(
@@ -5134,7 +5213,8 @@ class PerformanceAcquisitionTest(unittest.TestCase):
         first = gate.read_json(self.fixture.expected_paths[0])
         candidate = gate._object(gate._object(first["arms"], "fixture arms")["candidate"], "candidate arm")
         candidate_build = {"binarySha256": candidate["binary_sha256"],
-                           "sourceSnapshotSha256": candidate["source_snapshot_sha256"]}
+                           "sourceSnapshotSha256": candidate["source_snapshot_sha256"],
+                           "lockSha256": candidate["lock_sha256"]}
         with patch.object(gate.subprocess, "check_output", synthetic_api), \
              patch.object(local_html, "verify_from_api", return_value=(case.startswith("producer_local")
                  or (manual_local and case not in {"manual_local_expired", "manual_local_api_failure"}))), \
