@@ -2855,21 +2855,52 @@ class PerformanceEvidenceTest(unittest.TestCase):
             self.assertTrue(text)
             self.assertEqual(tuple(args), ("show", self.head + ":" + gate.HARNESS_ROOT + "Cargo.lock"))
             return old.decode("utf8")
-        with patch.object(gate, "_historical_reference_source", side_effect=RuntimeError("history reached")):
-            with self.assertRaisesRegex(RuntimeError, "history reached"):
-                gate._validate_build_proof(bundle, self.root, ref, "candidate",
-                                           historical_reference=selection, git_query=query)
-        with self.assertRaisesRegex(ValueError, "build artifact lock differs"):
-            gate._validate_build_proof(bundle, self.root, ref, "candidate")
         wrong = selection._replace(build_pins={"lockSha256": "0" * 64})
-        with self.assertRaisesRegex(ValueError, "historical lock pin differs"):
-            gate._validate_build_proof(bundle, self.root, ref, "candidate",
-                                       historical_reference=wrong, git_query=query)
-        harness = self.root / gate.HARNESS_ROOT
-        self.assertEqual(gate._runtime_lock_packages(harness, historical_lock=(old, old_sha)),
-                         gate._runtime_lock_packages(harness))
-        with self.assertRaisesRegex(ValueError, "common lock pin differs"):
-            gate._runtime_lock_packages(harness, historical_lock=(old, "0" * 64))
+        with patch.object(gate, "LOCK_SHA", hashlib.sha256(current).hexdigest()):
+            with patch.object(gate, "_historical_reference_source", side_effect=RuntimeError("history reached")):
+                with self.assertRaisesRegex(RuntimeError, "history reached"):
+                    gate._validate_build_proof(bundle, self.root, ref, "candidate",
+                                               historical_reference=selection, git_query=query)
+            with self.assertRaisesRegex(ValueError, "build artifact lock differs"):
+                gate._validate_build_proof(bundle, self.root, ref, "candidate")
+            with self.assertRaisesRegex(ValueError, "historical lock pin differs"):
+                gate._validate_build_proof(bundle, self.root, ref, "candidate",
+                                           historical_reference=wrong, git_query=query)
+            harness = self.root / gate.HARNESS_ROOT
+            self.assertEqual(gate._runtime_lock_packages(harness, historical_lock=(old, old_sha)),
+                             gate._runtime_lock_packages(harness))
+            with self.assertRaisesRegex(ValueError, "common lock pin differs"):
+                gate._runtime_lock_packages(harness, historical_lock=(old, "0" * 64))
+
+    def test_build_only_accepts_only_the_admitted_owner_lock(self) -> None:
+        owner_bytes = (self.root / gate.HARNESS_ROOT / "Cargo.lock").read_bytes() + b"\n# owner fixture\n"
+        owner_sha = hashlib.sha256(owner_bytes).hexdigest()
+        relative_path = "owner/build.json"
+        pin = self.add_file("/captured/owner/build.json", relative_path, {"lockSha256": owner_sha})
+        self.save_transport()
+        bundle_sha = gate.sha256(self.bundle / "bundle.json")
+        verified = {"binarySha256": "b" * 64, "head": self.head,
+                    "sourceSnapshotSha256": "c" * 64, "lockSha256": owner_sha,
+                    "buildArtifactSha256": json_text(pin["sha256"]), "cargoExecutableSha256": "d" * 64}
+        with (
+            patch.object(gate.html_performance_owner_lock, "admit_owner_harness_lock",
+                         return_value=(owner_bytes, owner_sha)) as admit,
+            patch.object(gate, "_validate_build_proof", return_value=verified) as validate,
+        ):
+            with self.assertRaises(ValueError):
+                gate.validate_candidate_build_proof(self.bundle, self.root, bundle_sha, relative_path, "0" * 64)
+            admit.assert_not_called()
+            result = gate.validate_candidate_build_proof(self.bundle, self.root, bundle_sha, relative_path,
+                                                        json_text(pin["sha256"]))
+            admit.assert_called_once_with(self.root)
+            self.assertEqual(validate.call_args.kwargs["owner_lock"], (owner_bytes, owner_sha))
+            self.assertEqual(result["lockSha256"], owner_sha)
+            validate.reset_mock()
+            admit.return_value = (b"different lock", hashlib.sha256(b"different lock").hexdigest())
+            with self.assertRaisesRegex(ValueError, "unapproved owner harness lock"):
+                gate.validate_candidate_build_proof(self.bundle, self.root, bundle_sha, relative_path,
+                                                   json_text(pin["sha256"]))
+            validate.assert_not_called()
 
     def test_fixed_epoch_source_path_boundaries_and_inventory(self) -> None:
         expected = gate.read_json(self.expected_paths[0])

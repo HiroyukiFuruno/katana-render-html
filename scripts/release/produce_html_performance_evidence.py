@@ -23,6 +23,7 @@ from typing import Literal, NamedTuple, NoReturn, TypedDict, cast, overload
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
 import verify_html_performance_evidence as gate
+import html_performance_owner_lock
 import html_performance_frozen_binary as binary_freeze
 import html_performance_inventory as inventory_ops
 import html_performance_memory_policy as memory_policy
@@ -523,10 +524,14 @@ def _guard_python_pin() -> gate.JsonObject:
 def guarded_arm_build(root: Path, harness: Path, arm: str, binding: CapacityBinding,
                       source_records: gate.SourceRecords, output: Path, *,
                       historical_source: tuple[Path, reference.ActiveReference] | None = None,
-                      git_query: gate.GitQuery | None = None) -> ArmBuildResult:
+                      git_query: gate.GitQuery | None = None,
+                      owner_lock: tuple[bytes, str] | None = None) -> ArmBuildResult:
     capacity = load_shared_capacity_module("cargo_capacity_guard")
 
     gate.require(arm in {"baseline", "candidate"}, "measurement arm differs")
+    gate.require(owner_lock is None or arm == "candidate", "owner lock requires the candidate arm")
+    gate.require(not (owner_lock is not None and historical_source is not None),
+                 "owner lock and historical source cannot be combined")
     target = root / "target"
     gate.require(target.resolve() == target and not target.is_symlink(), "canonical capacity target required")
     environment = dict(os.environ)
@@ -573,8 +578,16 @@ def guarded_arm_build(root: Path, harness: Path, arm: str, binding: CapacityBind
         gate.require(arm == "candidate" and git_query is not None, "historical build source differs")
         build_records = verify_selected_source(root, source_root, selection, git_query=git_query)
         historical_lock = gate.selected_historical_lock(root, selection, git_query=git_query)
+    lock_path = root / gate.HARNESS_ROOT / "Cargo.lock"
+    if owner_lock is not None:
+        owner_lock_bytes, owner_lock_sha256 = owner_lock
+        gate.require(lock_path.read_bytes() == owner_lock_bytes
+                     and gate.sha256(lock_path) == owner_lock_sha256,
+                     "owner harness lock differs")
+    else:
+        owner_lock_sha256 = None
     gate.require(harness == source_root / gate.HARNESS_ROOT
-                 and gate.sha256(root / gate.HARNESS_ROOT / "Cargo.lock") == gate.LOCK_SHA,
+                 and gate.sha256(lock_path) == (owner_lock_sha256 or gate.LOCK_SHA),
                  "common lock pin differs")
     required = [(root / "scripts/build/cargo_capacity_guard.py", root, source_records),
                 (root / "scripts/build/shared_capacity.py", root, source_records),
@@ -592,7 +605,8 @@ def guarded_arm_build(root: Path, harness: Path, arm: str, binding: CapacityBind
             gate.require(not path.is_symlink() and path.resolve() == path and relative in records
                          and records[relative] == (gate.sha256(path), path.stat().st_size), message)
     validate_required("capacity/manifest source binding differs")
-    expected_lock_sha = historical_lock[1] if historical_lock is not None else gate.LOCK_SHA
+    expected_lock_sha = (owner_lock_sha256 or
+                         (historical_lock[1] if historical_lock is not None else gate.LOCK_SHA))
     gate.require(gate.sha256(harness / "Cargo.lock") == expected_lock_sha, "common lock pin differs")
     config_pins = [(path, gate.sha256(path)) for path in configs]
     metadata = _measurement_command(
@@ -613,7 +627,7 @@ def guarded_arm_build(root: Path, harness: Path, arm: str, binding: CapacityBind
     gate.require(all(gate.sha256(path) == pin for path, pin in config_pins), "Cargo configuration changed during metadata")
     validate_required("capacity/manifest source changed during metadata")
     expected = expected_build(source_root, harness, arm, value, environment,
-                              historical_lock=historical_lock)
+                              historical_lock=historical_lock, owner_lock=owner_lock)
     cargo_version = command([str(cargo_tool.launcher), "-vV"], text=True,
         cwd=root, env=environment, role="tool-query", log_directory=lifecycle_logs)
     rustc_version = command([str(rustc_tool.launcher), "-vV"], text=True,
@@ -2238,6 +2252,7 @@ def produce_candidate_build_proof(root: Path, output: Path, capacity_document: P
     lifecycle = output.parent / f"{output.name}.lifecycle"
     gate.require(not lifecycle.exists() and not lifecycle.is_symlink(),
                  "fresh measurement lifecycle output required")
+    owner_lock = html_performance_owner_lock.admit_owner_harness_lock(root)
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
     git_query = _make_git_query(lifecycle, scratch_root=root / "tmp")
     initial = source(root, git_query=git_query)
@@ -2249,9 +2264,9 @@ def produce_candidate_build_proof(root: Path, output: Path, capacity_document: P
     output.mkdir(parents=True)
     build_inputs = write_build_source_inputs(root, output, initial, binding, git_query=git_query)
     harness = root / gate.HARNESS_ROOT
-    gate.require(gate.sha256(harness / "Cargo.lock") == gate.LOCK_SHA, "common lock pin differs")
+    gate.require(gate.sha256(harness / "Cargo.lock") == owner_lock[1], "owner harness lock differs")
     build = guarded_arm_build(root, harness, "candidate", binding, build_inputs.source_records,
-                              output / "builds" / "candidate")
+                              output / "builds" / "candidate", owner_lock=owner_lock)
     build.proof.update({"sourceBeforeRef": build_inputs.source_before,
                         "sourceSnapshotRef": build_inputs.snapshot,
                         "capacityInputRef": build_inputs.capacity_input})

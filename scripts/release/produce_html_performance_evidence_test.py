@@ -4559,9 +4559,11 @@ class CapacityBindingUnitTests(unittest.TestCase):
         facts: gate.JsonObject = {"binarySha256": "c" * 64, "buildArtifactSha256": "d" * 64}
         output = self.root / "tmp/candidate-proof"
         binding = self.binding()
+        owner_lock = ((self.root / gate.HARNESS_ROOT / "Cargo.lock").read_bytes(), self.lock_sha)
 
         def build(_root: Path, _harness: Path, arm: str, _binding: object,
-                  _records: gate.SourceRecords, build_output: Path) -> typed_producer.ArmBuildResult:
+                  _records: gate.SourceRecords, build_output: Path, *,
+                  owner_lock: tuple[bytes, str]) -> typed_producer.ArmBuildResult:
             self.assertEqual(arm, "candidate")
             binary = build_output / "binary" / "krr-html-performance-harness"
             binary.parent.mkdir(parents=True)
@@ -4569,7 +4571,7 @@ class CapacityBindingUnitTests(unittest.TestCase):
             raw = build_output / "cargo.jsonl"
             raw.write_bytes(b"build raw")
             return typed_producer.ArmBuildResult([], binary, gate.sha256(binary),
-                {"schema": "krr-html-performance-build-artifact-v2", "arm": arm},
+                {"schema": "krr-html-performance-build-artifact-v3", "arm": arm, "lockSha256": owner_lock[1]},
                 [{"path": str(raw), "sha256": gate.sha256(raw)}])
 
         def git_query(_root: Path, _args: Sequence[str],
@@ -4578,6 +4580,7 @@ class CapacityBindingUnitTests(unittest.TestCase):
 
         with patch.object(platform, "system", return_value="Darwin"), \
              patch.object(platform, "machine", return_value="arm64"), \
+             patch("html_performance_owner_lock.admit_owner_harness_lock", return_value=owner_lock) as admit, \
              patch.object(producer, "_make_git_query",
                           return_value=git_query), \
              patch.object(producer, "source", side_effect=[initial, initial, initial, initial]), \
@@ -4588,7 +4591,6 @@ class CapacityBindingUnitTests(unittest.TestCase):
              patch.object(producer, "load_capacity_binding", return_value=binding), \
              patch.object(producer, "guarded_arm_build", side_effect=build) as build_call, \
              patch.object(gate, "current_source", return_value={}), \
-             patch.object(gate, "LOCK_SHA", self.lock_sha), \
              patch.object(gate, "validate_candidate_build_proof",
                           return_value=facts) as validate, \
              patch.object(producer, "_validate_catalog_capture_envelope",
@@ -4600,6 +4602,8 @@ class CapacityBindingUnitTests(unittest.TestCase):
             )
 
         self.assertEqual(build_call.call_args.args[2], "candidate")
+        admit.assert_called_once_with(self.root)
+        self.assertEqual(build_call.call_args.kwargs["owner_lock"], owner_lock)
         self.assertEqual(command.call_args.args[0], ["just", "runtime-bundle-check"])
         self.assertEqual(validate.call_count, 1)
         self.assertIs(validate.call_args.kwargs["git_query"], git_query)

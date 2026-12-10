@@ -26,6 +26,19 @@ COVERAGE_TEST_ONLY_IGNORE_FILENAME_REGEX := "(^|[/\\\\])scripts[/\\\\]html[/\\\\
 html-performance-lock-pin-check:
     python3 -m unittest discover -s scripts/release -p verify_html_performance_evidence_test.py -k test_current_harness_lock_matches_explicit_pin --failfast
 
+# 固定元から移管された依存の同一性と、現HEADのハーネスロックを照合する。
+html-performance-owner-lock-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    repo={{quote(REPO_ROOT)}}
+    reference=805d199265c015b515af11f3e5db640a59203d04
+    if ! git --no-replace-objects cat-file -e "$reference^{commit}" 2>/dev/null; then
+      GIT_TERMINAL_PROMPT=0 git fetch --no-tags --no-recurse-submodules --no-write-fetch-head \
+        https://github.com/HiroyukiFuruno/katana-render-runtime.git \
+        "$reference:refs/katana/html-split-source" >&2
+    fi
+    python3 -B scripts/release/html_performance_owner_lock.py --repo "$repo"
+
 browser-install:
     @if [[ "$(uname -s)" == "Linux" ]]; then bunx playwright install --with-deps chromium; else bunx playwright install chromium; fi
 
@@ -138,7 +151,7 @@ html-native-frame-build-proof run_id:
       printf '%s\n' 'The frame proof requires macOS Apple Silicon.' >&2
       exit 2
     fi
-    just html-performance-lock-pin-check >&2
+    just html-performance-owner-lock-check >&2
     just capacity-admission >&2
     stage="$repo/tmp/html-performance-stage90"
     mkdir -p "$stage"

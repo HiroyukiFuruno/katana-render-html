@@ -28,6 +28,7 @@ from typing import NamedTuple, Protocol, TypedDict, cast
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 import html_performance_reference as reference_domain
+import html_performance_owner_lock
 from html_performance_harness_dependency_closure import verify_harness_closure
 from html_performance_paired_stats import evaluate_paired_regression
 
@@ -1227,8 +1228,12 @@ RUNTIME_MANIFESTS = {
 }
 
 
-def _runtime_lock_packages(harness: Path, *, historical_lock: tuple[bytes, str] | None = None) -> dict[str, JsonObject]:
-    raw, checksum = historical_lock if historical_lock is not None else ((harness / "Cargo.lock").read_bytes(), LOCK_SHA)
+def _runtime_lock_packages(harness: Path, *, historical_lock: tuple[bytes, str] | None = None,
+                           owner_lock: tuple[bytes, str] | None = None) -> dict[str, JsonObject]:
+    require(not (historical_lock is not None and owner_lock is not None),
+            "historical and owner locks cannot be combined")
+    selected_lock = historical_lock if historical_lock is not None else owner_lock
+    raw, checksum = selected_lock if selected_lock is not None else ((harness / "Cargo.lock").read_bytes(), LOCK_SHA)
     require(hashlib.sha256(raw).hexdigest() == checksum, "common lock pin differs")
     lock = _object(_parse_cargo_toml(raw.decode("utf8")), "common Cargo lock")
     packages = [p for p in _objects(lock["package"], "locked runtime packages")
@@ -1246,7 +1251,10 @@ def _runtime_lock_packages(harness: Path, *, historical_lock: tuple[bytes, str] 
 
 def expected_build(root: Path, harness: Path, arm: str, metadata: JsonObject,
                    environment: Mapping[str, str], *,
-                   historical_lock: tuple[bytes, str] | None = None) -> ExpectedBuild:
+                   historical_lock: tuple[bytes, str] | None = None,
+                   owner_lock: tuple[bytes, str] | None = None) -> ExpectedBuild:
+    require(not (historical_lock is not None and owner_lock is not None),
+            "historical and owner locks cannot be combined")
     require(_integer(metadata["version"], "metadata schema version") == 1, "metadata schema differs")
     packages = _objects(metadata["packages"], "standalone Cargo packages")
     harness_packages = [p for p in packages if p.get("manifest_path") == str(harness / "Cargo.toml")
@@ -1278,7 +1286,7 @@ def expected_build(root: Path, harness: Path, arm: str, metadata: JsonObject,
     require(len(runtime_nodes) == 1, "resolved runtime node missing")
     runtime["resolvedFeatures"] = [_text(f, "resolved runtime feature")
                                    for f in _array(runtime_nodes[0]["features"], "resolved runtime features")]
-    locked = _runtime_lock_packages(harness, historical_lock=historical_lock)[arm]
+    locked = _runtime_lock_packages(harness, historical_lock=historical_lock, owner_lock=owner_lock)[arm]
     expected_runtime_name = _text(locked["name"], "locked runtime name")
     require(runtime.get("name") == expected_runtime_name and runtime.get("version") == locked["version"],
             "runtime name/version differs from fixed lock")
@@ -1414,17 +1422,25 @@ def _validate_build_proof(bundle: FileReader, root: Path, reference: object, arm
                            reuse_context: object = None,
                            controller_reuse_context: object = None,
                            historical_reference: object = None,
-                           fresh_source_root: Path | None = None) -> JsonObject:
+                           fresh_source_root: Path | None = None,
+                           owner_lock: tuple[bytes, str] | None = None) -> JsonObject:
     proof_path = bundle.file(reference)
     proof = read_json(proof_path)
     require(proof.get("schema") == "krr-html-performance-build-artifact-v3", "unsupported build artifact schema")
     require(proof.get("arm") == arm and proof.get("buildExit") == 0, "build artifact arm/exit differs")
     require(fresh_source_root is None or historical_reference is not None,
             "fresh historical build requires a selected reference")
+    require(owner_lock is None or arm == "candidate", "owner lock requires the candidate arm")
+    require(not (historical_reference is not None and owner_lock is not None),
+            "historical reference cannot use owner lock")
     source_root = root if fresh_source_root is None else fresh_source_root
     harness = source_root / HARNESS_ROOT.rstrip("/")
-    require(sha256(root / HARNESS_ROOT / "Cargo.lock") == LOCK_SHA,
-            "build artifact lock differs")
+    current_lock_sha = sha256(root / HARNESS_ROOT / "Cargo.lock")
+    if owner_lock is not None:
+        require(owner_lock[1] == current_lock_sha and owner_lock[0] == (root / HARNESS_ROOT / "Cargo.lock").read_bytes(),
+                "owner harness lock differs")
+    else:
+        require(current_lock_sha == LOCK_SHA, "build artifact lock differs")
     historical_lock: tuple[bytes, str] | None = None
     if historical_reference is not None:
         if not isinstance(historical_reference, reference_domain.ActiveReference):
@@ -1435,7 +1451,8 @@ def _validate_build_proof(bundle: FileReader, root: Path, reference: object, arm
                 and (fresh_source_root is None or sha256(harness / "Cargo.lock") == lock_sha),
                 "build artifact lock differs")
     else:
-        require(proof.get("lockSha256") == LOCK_SHA and sha256(harness / "Cargo.lock") == LOCK_SHA,
+        lock_sha = current_lock_sha
+        require(proof.get("lockSha256") == lock_sha and sha256(harness / "Cargo.lock") == lock_sha,
                 "build artifact lock differs")
     source_before_ref = _object(proof["sourceBeforeRef"], "build source-before reference")
     source_before = bundle.json(source_before_ref)
@@ -1502,7 +1519,7 @@ def _validate_build_proof(bundle: FileReader, root: Path, reference: object, arm
     metadata = _object(json.loads(raw_by_name["metadata.json"].read_text(encoding="utf8"), object_pairs_hook=unique_object),
                        "Cargo metadata")
     build_expected = expected_build(source_root, harness, arm, metadata, actual_environment,
-                                    historical_lock=historical_lock)
+                                    historical_lock=historical_lock, owner_lock=owner_lock)
     require(build_expected.harness == _object(proof["expectedHarness"], "expected harness")
             and build_expected.runtime == _object(proof["expectedRuntime"], "expected runtime"),
             "expected build package records differ")
@@ -1535,7 +1552,7 @@ def _validate_build_proof(bundle: FileReader, root: Path, reference: object, arm
             "selected/frozen binary differs from Cargo artifact")
     return {"arm": arm, "binarySha256": binary_sha, "head": _text(source_before["head"], "source HEAD"),
             "sourceSnapshotSha256": _text(snapshot_ref["sha256"], "source snapshot SHA"),
-            "lockSha256": historical_lock[1] if historical_lock is not None else LOCK_SHA,
+            "lockSha256": lock_sha,
             "buildArtifactSha256": sha256(proof_path),
             "cargoExecutableSha256": _text(cargo_info["sha256"], "Cargo executable SHA"),
             "rustcExecutableSha256": sha256(rustc_tool.executable),
@@ -1553,7 +1570,14 @@ def validate_candidate_build_proof(directory: Path, root: Path, bundle_manifest_
             "bundle manifest SHA differs from managed pin")
     bundle = Bundle(directory)
     reference = bundle.relative_reference(artifact_path, artifact_sha256)
-    result = _validate_build_proof(bundle, root, reference, "candidate", git_query=git_query)
+    proof = read_json(bundle.file(reference))
+    proof_lock_sha = _text(proof.get("lockSha256"), "build artifact lock SHA")
+    digest(proof_lock_sha)
+    owner_lock = (None if proof_lock_sha == LOCK_SHA
+                  else html_performance_owner_lock.admit_owner_harness_lock(root))
+    require(owner_lock is None or proof_lock_sha == owner_lock[1], "unapproved owner harness lock")
+    result = _validate_build_proof(bundle, root, reference, "candidate", git_query=git_query,
+                                   owner_lock=owner_lock)
     return {"binarySha256": result["binarySha256"], "sourceHead": result["head"],
             "sourceSnapshotSha256": result["sourceSnapshotSha256"], "lockSha256": result["lockSha256"],
             "buildArtifactSha256": result["buildArtifactSha256"],
