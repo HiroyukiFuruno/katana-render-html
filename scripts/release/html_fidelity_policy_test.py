@@ -44,6 +44,14 @@ class HtmlPolicyTests(unittest.TestCase):
             self.assertEqual((value["phase"], value["threshold"]), ("interim", 90))
             self.assertTrue(str(value["authorization"]).endswith("/issues/109"))
 
+    def test_html_owner_trunk_uses_release95_for_the_initial_split_only(self) -> None:
+        for ref in ("main", "refs/heads/main"):
+            with self.subTest(ref=ref):
+                initial = POLICY.select_html_policy("0.4.26", ref)
+                self.assertEqual((initial["phase"], initial["threshold"]), ("release95", 95))
+                next_release = POLICY.select_html_policy("0.4.27", ref)
+                self.assertEqual((next_release["phase"], next_release["threshold"]), ("final", 99))
+
     def test_recipe_dispatch_preserves_all_three_immutable_phases(self) -> None:
         expected = {
             "final": "html-fidelity-check",

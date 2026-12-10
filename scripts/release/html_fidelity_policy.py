@@ -64,6 +64,9 @@ def select_html_policy(version: str, source_ref: str, root: Path = ROOT) -> dict
         release95_authorization = str(release95["authorization"])
     elif source_ref in {f"release/v{version}", f"refs/heads/release/v{version}"}:
         release95_authorization = branch_authorizations.get(version)
+    elif version == "0.4.26" and source_ref in {"main", "refs/heads/main"}:
+        # 分離先の初回配布を検査する保護トランクでも同じ公開フェーズを使う。
+        release95_authorization = branch_authorizations[version]
     source_hash = hashlib.sha256()
     for name in SOURCE_PATHS:
         source_hash.update(str(name).encode() + b"\0" + (root / name).read_bytes() + b"\0")
