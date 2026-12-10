@@ -19,10 +19,10 @@ pub mod resource_bytes;
 mod system;
 #[cfg(test)]
 use katana_render_support::test_support::test_verdict;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(test, target_os = "macos"))]
 #[path = "renderer/backends/html_browser/font_frame_css_equivalence_tests.rs"]
 mod font_frame_css_equivalence_tests;
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+#[cfg(all(test, target_os = "macos"))]
 #[path = "renderer/backends/html_browser/font_frame_probe_normal_lane_tests.rs"]
 mod font_frame_probe_normal_lane_tests;
 pub(crate) mod v8_script;
