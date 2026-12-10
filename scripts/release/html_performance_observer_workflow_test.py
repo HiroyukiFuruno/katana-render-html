@@ -154,6 +154,18 @@ class ObserverWorkflowTest(unittest.TestCase):
         )[0]
         self.assertIn("tests/fixtures/html/aspects/table.html --viewport 620x900", probe_text)
         self.assertIn("--phase final --min-score 99", probe_text)
+        diagnostic = by_name["Diagnose table fonts on the same Linux runner"]
+        self.assertEqual(
+            diagnostic["if"],
+            "failure() && steps.visual-probe.outcome == 'failure' && steps.visual-probe.outputs.directory != ''",
+        )
+        self.assertLess(steps.index(probe), steps.index(diagnostic))
+        self.assertLess(steps.index(diagnostic), steps.index(fidelity))
+        diagnostic_text = job.split("      - name: Diagnose table fonts on the same Linux runner\n", 1)[1].split(
+            "\n      - name:", 1
+        )[0]
+        self.assertIn('[[ -f "$VISUAL_PROBE_DIR/partial-scores.json" ]]', diagnostic_text)
+        self.assertIn('bun scripts/html/fidelity-table-font-diagnostic.ts "$VISUAL_PROBE_DIR" "$build_report"', diagnostic_text)
         recipes = (root / "scripts/html/fidelity.just").read_text(encoding="utf8")
         final = recipes.split("html-fidelity-check-owned run_root='':\n", 1)[1].split("\n\n", 1)[0]
         self.assertIn('base="${root:-tmp/html-fidelity}"', final)

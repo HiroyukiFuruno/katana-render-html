@@ -117,6 +117,18 @@ jobs:
               --input tests/fixtures/html/aspects/table.html --viewport 620x900 \
               --phase final --min-score 99 --output "$output"
           fi
+      - name: Diagnose table fonts on the same Linux runner
+        if: failure() && steps.visual-probe.outcome == 'failure' && steps.visual-probe.outputs.directory != ''
+        env:
+          VISUAL_PROBE_DIR: ${{ steps.visual-probe.outputs.directory }}
+        run: |
+          set -euo pipefail
+          if [[ -f "$VISUAL_PROBE_DIR/partial-scores.json" ]]; then
+            build_report="$(mktemp "$RUNNER_TEMP/html-table-diagnostic-build.XXXXXXXX")"
+            trap 'rm -f -- "$build_report"' EXIT
+            just --command cargo test --release --locked --lib --no-run --message-format=json > "$build_report"
+            bun scripts/html/fidelity-table-font-diagnostic.ts "$VISUAL_PROBE_DIR" "$build_report"
+          fi
       - name: Compare HTML against Chrome for the authorized release phase
         id: visual-catalog
         env:
