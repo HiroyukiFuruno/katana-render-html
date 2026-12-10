@@ -3303,6 +3303,17 @@ def _known_fragment_failure_sequence(
     )
 
 
+def _fresh_owner_harness_lock(root: Path) -> tuple[bytes, str] | None:
+    """Authenticate the live split harness for new and resumed measurement batches."""
+    harness_lock = root / gate.HARNESS_ROOT / "Cargo.lock"
+    current_lock_sha = gate.sha256(harness_lock)
+    if current_lock_sha == gate.LOCK_SHA:
+        return None
+    owner_lock = html_performance_owner_lock.admit_owner_harness_lock(root)
+    gate.require(owner_lock[1] == current_lock_sha, "owner harness lock differs")
+    return owner_lock
+
+
 def produce(root: Path, output: Path, capacity_document: Path | None = None,
             capacity_document_sha256: str | None = None,
             catalog_manifest_path: Path | None = None, *,
@@ -3464,13 +3475,8 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                               "referenceKind": "fresh-history-source", "recordId": selected.record_id,
                               "originalArm": "candidate", "publishedSdk": False,
                               "parentHead": selected.source_head}
-    owner_lock: tuple[bytes, str] | None = None
-    if fresh_reference is not None and fixed_epoch is None and resume_batch is None:
-        harness_lock = root / gate.HARNESS_ROOT / "Cargo.lock"
-        current_lock_sha = gate.sha256(harness_lock)
-        if current_lock_sha != gate.LOCK_SHA:
-            owner_lock = html_performance_owner_lock.admit_owner_harness_lock(root)
-            gate.require(owner_lock[1] == current_lock_sha, "owner harness lock differs")
+    owner_lock = (_fresh_owner_harness_lock(root)
+                  if fresh_reference is not None and fixed_epoch is None else None)
     _measurement_command(["just", "runtime-bundle-check"], cwd=root, role="preflight", log_directory=lifecycle)
     require_source_stable("source changed during runtime bundle check")
     if capacity_document is None or capacity_document_sha256 is None:

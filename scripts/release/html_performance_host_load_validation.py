@@ -60,8 +60,11 @@ PRODUCER = "scripts/release/produce_html_performance_evidence.py"
 ADAPTER = "scripts/release/html_performance_host_load.py"
 FREEZE_HELPER = "scripts/release/html_performance_frozen_binary.py"
 # 所有repoの現行producerは、共有排他と候補・履歴それぞれのlock照合を行う。
-HTML_OWNER_CPU_PRODUCER_SHA256 = "00cfd54eebf4abd126bf2ea71edb960bbd7798c7317ae90a367a013d834042e7"
-HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256 = "9a6ac8d859754e509a8f248c40949ffbb4206d65b73efc291c0547f4a41bb3d0"
+HTML_OWNER_CPU_PRODUCER_SHA256 = "3463a0f846d5d7b1c29e6287f91743df2ae326e6afc3f8fa4e20d113d97f732c"
+HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256 = frozenset({
+    "9a6ac8d859754e509a8f248c40949ffbb4206d65b73efc291c0547f4a41bb3d0",
+    "00cfd54eebf4abd126bf2ea71edb960bbd7798c7317ae90a367a013d834042e7",
+})
 HTML_OWNER_FREEZE_ADAPTER_SHA256 = "299b745f9a095b516c84e1ca5cb6d4a06bc7a2153f014b15d7724037bc74afc5"
 SHARED_NATIVE_PROCESS = "scripts/release/shared_native_process.py"
 SHARED_NATIVE_PROCESS_SHA256 = "fab3da1783d121d1a5e40a5d36459fea38385118cdd41d979ca7b91359a7e9ff"
@@ -72,7 +75,7 @@ def _method(records: Mapping[str, tuple[str, int]]) -> str:
     if producer in LEGACY_PRODUCER_SHA256:
         return "legacy-load-average"
     if records.get(ADAPTER, ("", 0))[0] == CPU_ADAPTER_SHA256:
-        if (producer in (HTML_OWNER_CPU_PRODUCER_SHA256, HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256)
+        if ((producer == HTML_OWNER_CPU_PRODUCER_SHA256 or producer in HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256)
                 and records.get(FREEZE_HELPER, ("", 0))[0] == HTML_OWNER_FREEZE_ADAPTER_SHA256
                 and records.get(SHARED_NATIVE_PROCESS, ("", 0))[0] == SHARED_NATIVE_PROCESS_SHA256):
             return "cpu-busy"
