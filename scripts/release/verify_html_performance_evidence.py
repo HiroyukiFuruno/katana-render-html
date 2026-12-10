@@ -1443,7 +1443,7 @@ def _validate_build_proof(bundle: FileReader, root: Path, reference: object, arm
     if owner_lock is not None:
         require(owner_lock[1] == current_lock_sha and owner_lock[0] == (root / HARNESS_ROOT / "Cargo.lock").read_bytes(),
                 "owner harness lock differs")
-    elif fresh_source_root is not None and current_lock_sha != LOCK_SHA:
+    elif isinstance(historical_reference, reference_domain.ActiveReference) and current_lock_sha != LOCK_SHA:
         controller_lock = html_performance_owner_lock.admit_owner_harness_lock(root)
         require(controller_lock[1] == current_lock_sha, "owner harness lock differs")
     else:

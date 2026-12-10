@@ -2906,7 +2906,7 @@ class PerformanceEvidenceTest(unittest.TestCase):
                                                    json_text(pin["sha256"]))
             validate.assert_not_called()
 
-    def test_fresh_historical_build_has_a_separate_owner_controller_lock(self) -> None:
+    def test_historical_build_has_a_separate_owner_controller_lock(self) -> None:
         controller = (self.root / gate.HARNESS_ROOT / "Cargo.lock").read_bytes()
         controller_sha = hashlib.sha256(controller).hexdigest()
         historical = controller + b"\n# historical fixture\n"
@@ -2927,8 +2927,10 @@ class PerformanceEvidenceTest(unittest.TestCase):
         with (
             patch.object(gate, "LOCK_SHA", "0" * 64),
             patch.object(gate.html_performance_owner_lock, "admit_owner_harness_lock",
-                         return_value=(controller, controller_sha)),
-            patch.object(gate, "selected_historical_lock", return_value=(historical, historical_sha)),
+                         return_value=(controller, controller_sha)) as admit,
+            patch.object(gate, "selected_historical_lock", return_value=(historical, historical_sha)) as select,
+            patch.object(gate, "_historical_reference_source",
+                         side_effect=ValueError("reached historical source validation")),
         ):
             # A valid lock pair reaches validation of the separately bound controller source.
             with self.assertRaisesRegex(ValueError, "controller source reference"):
@@ -2938,6 +2940,15 @@ class PerformanceEvidenceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "build artifact lock differs"):
                 gate._validate_build_proof(bundle, self.root, reference, "candidate",
                                            historical_reference=selection, fresh_source_root=source_root)
+            with self.assertRaisesRegex(ValueError, "reached historical source validation"):
+                gate._validate_build_proof(bundle, self.root, reference, "candidate",
+                                           historical_reference=selection)
+            admit.assert_called_with(self.root)
+            select.assert_called_with(self.root, selection, git_query=None)
+            select.return_value = (controller, controller_sha)
+            with self.assertRaisesRegex(ValueError, "build artifact lock differs"):
+                gate._validate_build_proof(bundle, self.root, reference, "candidate",
+                                           historical_reference=selection)
 
     def test_fixed_epoch_source_path_boundaries_and_inventory(self) -> None:
         expected = gate.read_json(self.expected_paths[0])
