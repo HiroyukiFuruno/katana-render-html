@@ -3813,7 +3813,7 @@ class PerformanceEvidenceTest(unittest.TestCase):
             lambda report: modify_measurement(report, phase, metric, value),
         )
 
-    def test_current_harness_lock_matches_the_bound_owner_lock(self) -> None:
+    def test_current_harness_lock_matches_explicit_pin(self) -> None:
         root = Path(__file__).resolve().parents[2]
         current_lock = root / gate.HARNESS_ROOT / "Cargo.lock"
         owner_lock, owner_sha = gate.html_performance_owner_lock.admit_owner_harness_lock(root)

@@ -273,17 +273,24 @@ class CurrentHostLoadPreflightTest(unittest.TestCase):
 
     def test_html_owner_producer_requires_both_shared_adapters(self) -> None:
         records = {
-            host.PRODUCER: (host.HTML_OWNER_CPU_PRODUCER_SHA256, 1),
             host.ADAPTER: (host.CPU_ADAPTER_SHA256, 1),
             host.FREEZE_HELPER: (host.HTML_OWNER_FREEZE_ADAPTER_SHA256, 1),
             host.SHARED_NATIVE_PROCESS: (host.SHARED_NATIVE_PROCESS_SHA256, 1),
         }
-        self.assertEqual(host._method(records), "cpu-busy")
-        for path in (host.FREEZE_HELPER, host.SHARED_NATIVE_PROCESS):
-            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "unreviewed"):
-                host._method({**records, path: ("0" * 64, 1)})
-        with self.assertRaisesRegex(ValueError, "unreviewed"):
-            host._method({**records, host.FREEZE_HELPER: (host.FREEZE_HELPER_SHA256, 1)})
+        for digest in (host.HTML_OWNER_CPU_PRODUCER_SHA256, host.HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256):
+            with self.subTest(producer=digest):
+                pinned = {**records, host.PRODUCER: (digest, 1)}
+                self.assertEqual(host._method(pinned), "cpu-busy")
+                for path in (host.ADAPTER, host.FREEZE_HELPER, host.SHARED_NATIVE_PROCESS):
+                    with self.subTest(path=path), self.assertRaisesRegex(ValueError, "unreviewed"):
+                        host._method({**pinned, path: ("0" * 64, 1)})
+                with self.assertRaisesRegex(ValueError, "unreviewed"):
+                    host._method({**pinned, host.FREEZE_HELPER: (host.FREEZE_HELPER_SHA256, 1)})
+
+        with patch.object(host, "_observer_source_records", return_value={
+            **records, host.PRODUCER: (host.HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256, 1),
+        }), self.assertRaisesRegex(ValueError, "current HTML host-load producer"):
+            host.require_html_owner_cpu_observer_sources(Path(__file__).resolve().parents[2])
 
     def test_modified_observer_sources_and_legacy_producer_are_rejected(self) -> None:
         with TemporaryDirectory() as directory:
