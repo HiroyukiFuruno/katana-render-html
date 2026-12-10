@@ -24,7 +24,7 @@ jobs:
             platform: Linux x64
           - os: windows-latest
             platform: Windows x64
-          - os: macos-latest
+          - os: macos-15
             platform: macOS arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,7 +55,7 @@ jobs:
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository))
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 360
     permissions:
       actions: read
