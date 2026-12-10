@@ -76,13 +76,13 @@ fn source_allocation_error() -> HtmlRuntimeError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::markdown::diagram_js_runtime::DiagramV8Runtime;
     use crate::renderer::backends::html_document::HtmlDocument;
     use crate::renderer::backends::html_runtime::dom_state::HtmlDomBridgeState;
     use crate::renderer::backends::html_runtime::script::{evaluate, install_dom_bridge};
+    use katana_js_runtime::JsRuntime;
 
     fn new_initialized_isolate() -> v8::OwnedIsolate {
-        DiagramV8Runtime::ensure_initialized();
+        JsRuntime::initialize();
         v8::Isolate::new(Default::default())
     }
 

@@ -6,6 +6,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,7 +14,7 @@ permissions:
 jobs:
   native:
     name: HTML native tests (${{ matrix.platform }})
-    if: github.event_name == 'push' || github.event.pull_request.draft == false
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -23,7 +24,7 @@ jobs:
             platform: Linux x64
           - os: windows-latest
             platform: Windows x64
-          - os: macos-latest
+          - os: macos-15
             platform: macOS arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,5 +44,258 @@ jobs:
         run: >-
           cargo test --locked --lib
           renderer::backends::html_interactive::layout_paint_lines::vertical::tests::
-      # KRR の既存 CI と同じ並列度で、実セッションの時間制約を検証する。
       - run: cargo test --locked --all-targets --all-features -- --test-threads=1
+
+  paired-performance:
+    name: Native paired HTML time and RSS nonregression
+    needs: native
+    if: >-
+      needs.native.result == 'success' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: macos-15
+    timeout-minutes: 360
+    permissions:
+      actions: read
+      attestations: write
+      contents: read
+      id-token: write
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Checkout exact measurement source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Record actual source HEAD
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          python3 -c 'import tomllib; print("version=" + tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])' >> "$GITHUB_OUTPUT"
+      - name: Fetch the fixed KRR performance reference history
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: >-
+          git fetch --no-tags --no-recurse-submodules --no-write-fetch-head
+          https://github.com/HiroyukiFuruno/katana-render-runtime.git
+          805d199265c015b515af11f3e5db640a59203d04:refs/katana/html-split-source
+      - name: Resolve release performance policy
+        id: policy
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.source.outputs.version }}
+        run: |
+          set -euo pipefail
+          mode="$(bash scripts/release/html-performance-publication-mode.sh "$RELEASE_VERSION")"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Install JavaScript dependencies and validation package
+        run: bun install --frozen-lockfile
+      - name: Verify the HTML parser runtime and lifecycle regressions
+        run: |
+          bun scripts/runtime-bundles/parser-body-onload-generation.ts --check
+          bun test --path-ignore-patterns 'tmp/**' ./scripts/runtime-bundles/parser-body-onload-generation.test.ts
+      - name: Verify optional local HTML performance evidence
+        id: local_proof
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          POLICY_MODE: ${{ steps.policy.outputs.mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          visual_args=()
+          if [[ "$POLICY_MODE" == deferred-to-issue-106 ]]; then
+            visual_args+=(--visual)
+          fi
+          python3 scripts/release/local_html_performance_evidence.py \
+            --repository "$GITHUB_REPOSITORY" --verify --pr "$PR_NUMBER" \
+            --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" "${visual_args[@]}"
+      - name: Report local HTML performance evidence
+        if: steps.policy.outputs.mode == 'required' && steps.local_proof.outcome == 'success' && steps.local_proof.outputs.reuse == 'true'
+        run: echo 'HTML performance evidence reused from verified maintainer evidence.'
+      - name: Report local HTML visual evidence
+        if: steps.policy.outputs.mode == 'deferred-to-issue-106' && steps.local_proof.outcome == 'success' && steps.local_proof.outputs.reuse == 'true'
+        run: echo 'HTML visual and font evidence reused; performance remains deferred to issue #106.'
+      - name: Install Rust toolchain
+        if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: '1.100.1'
+      - name: Install just
+        if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
+        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
+        with:
+          tool: just
+      - name: Require interaction and performance entrypoints
+        if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          just --list | grep -q 'html-performance-catalog-captures'
+          just --list | grep -q 'html-performance-evidence-produce'
+          just --list | grep -q 'html-performance-nonregression-check'
+          just --list | grep -q 'html-interaction-check'
+          just --list | grep -q 'browser-install'
+      - name: Set up Python 3.13
+        if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.0'
+          enable-cache: true
+      - name: Initialize fixed capacity reference
+        if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
+        run: just capacity-admission
+      - name: Verify real interaction state
+        if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
+        run: just browser-install html-interaction-check
+      - name: Download and verify font observer
+        id: font_observer
+        if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          observer_work="$(mktemp -d "${RUNNER_TEMP}/krr-font-observer.XXXXXXXX")"
+          archive="$observer_work/observer.tar.gz"
+          if ! gh api -H 'Accept: application/octet-stream' \
+              "repos/HiroyukiFuruno/katana-render-runtime/releases/assets/702068128" > "$archive"; then
+            gh run download 44800513985 --repo HiroyukiFuruno/katana-render-runtime \
+              --name krr-font-observer-v0.4.24-92102a2d --dir "$observer_work/staged"
+            mv "$observer_work/staged/font-observer-macos-arm64.tar.gz" "$archive"
+          fi
+          python3 scripts/release/html_performance_observer_unpack.py \
+            --archive "$archive" \
+            --archive-sha256 92102a2dad3ef4c5f50e5581c7f12a2c7b4e291ee3c3a2804299690811e8a86f \
+            --manifest-sha256 74594a04e993c89f969d6b02c42a84fe4a787d818a0bd339d7d96445380ba6dc \
+            --executable-sha256 031c93c5e822ffd8d22121bb41ed139fb6fcc4e96f6aa1f43ea31ec36fb9242c \
+            --output-dir "$observer_work/observer"
+          echo "executable=$observer_work/observer/headless_shell" >> "$GITHUB_OUTPUT"
+      - name: Capture all 84 HTML catalog conditions
+        if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
+        id: html84
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_root="tmp/html-performance-stage90/${{ github.run_id }}-${{ github.run_attempt }}"
+          manifest="$output_root/captures/catalog-stage90-captures.json"
+          just html-performance-catalog-captures "$output_root" '' '' \
+            "${{ steps.font_observer.outputs.executable }}" \
+            031c93c5e822ffd8d22121bb41ed139fb6fcc4e96f6aa1f43ea31ec36fb9242c true
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+      - name: Verify all 84 HTML images and font identities
+        if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
+        env:
+          CAPTURE_MANIFEST: ${{ steps.html84.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          output_root="$(dirname "$(dirname "$CAPTURE_MANIFEST")")"
+          bun scripts/html/fidelity-acceptance-cli.ts catalog-stage90-validate-captures "$CAPTURE_MANIFEST" "$output_root/plan.json" > "$output_root/visual-acceptance.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r["acceptance"] is True and r["fontIdentityEquivalence"] == "established" and len(r["conditions"]) == 84 else "HTML visual or font acceptance failed")' "$output_root/visual-acceptance.json"
+      - name: Measure all 84 catalog conditions against baseline
+        if: steps.policy.outputs.mode == 'required' && (steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true')
+        run: just html-performance-evidence-produce "${{ steps.html84.outputs.manifest }}"
+      - name: Verify paired performance and RSS nonregression
+        if: steps.policy.outputs.mode == 'required' && (steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true')
+        run: just html-performance-nonregression-check
+      - name: Upload immutable paired evidence
+        if: steps.policy.outputs.mode == 'required' && (steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true')
+        id: paired_performance_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: html-performance-paired-${{ steps.source.outputs.head }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: tmp/html-performance-producer/bundle
+          if-no-files-found: error
+          retention-days: 14
+      - name: Attest immutable paired performance artifact
+        if: steps.policy.outputs.mode == 'required' && (steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true')
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: html-performance-paired-${{ steps.source.outputs.head }}-${{ github.run_id }}-${{ github.run_attempt }}
+          subject-digest: sha256:${{ steps.paired_performance_upload.outputs.artifact-digest }}
+
+      - name: Upload failed measurement diagnostics
+        if: failure() && steps.policy.outputs.mode == 'required'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: html-performance-diagnostics-${{ steps.source.outputs.head }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            tmp/html-performance-producer/*/*.json
+            tmp/html-performance-producer/*/reports/*.json
+          if-no-files-found: warn
+
+  preflight:
+    name: preflight
+    needs: [native, paired-performance]
+    if: >-
+      always() && github.event_name == 'pull_request' &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Require native and paired HTML checks to succeed
+        env:
+          NATIVE_RESULT: ${{ needs.native.result }}
+          PERFORMANCE_RESULT: ${{ needs.paired-performance.result }}
+        run: test "$NATIVE_RESULT" = success && test "$PERFORMANCE_RESULT" = success
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: startsWith(github.head_ref, 'release/v')
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the fixed KRR performance reference history
+        if: startsWith(github.head_ref, 'release/v')
+        env:
+          GIT_TERMINAL_PROMPT: '0'
+        run: >-
+          git fetch --no-tags --no-recurse-submodules --no-write-fetch-head
+          https://github.com/HiroyukiFuruno/katana-render-runtime.git
+          805d199265c015b515af11f3e5db640a59203d04:refs/katana/html-split-source
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: startsWith(github.head_ref, 'release/v')
+        with:
+          bun-version: "1.4.5"
+      - name: Install JavaScript dependencies and validation package
+        if: startsWith(github.head_ref, 'release/v')
+        run: bun install --frozen-lockfile
+      - name: Set up Python 3.13
+        if: startsWith(github.head_ref, 'release/v')
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.0'
+      - name: Acquire and verify completed HTML performance evidence
+        if: startsWith(github.head_ref, 'release/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BRANCH: ${{ github.head_ref }}
+          KRR_HTML_PERFORMANCE_SCIPY_VERSION: "1.18.1"
+        run: |
+          set -euo pipefail
+          version="${RELEASE_BRANCH#release/}"
+          mode="$(bash scripts/release/html-performance-publication-mode.sh "$version")"
+          if [[ "$mode" == required ]]; then
+            python3 scripts/release/run_html_performance.py --bootstrap verify \
+              --acquire-current-producer --require-current-memory-policy
+          fi

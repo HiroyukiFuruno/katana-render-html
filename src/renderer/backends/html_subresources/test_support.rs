@@ -1,12 +1,37 @@
+use crate::renderer::backends::html_diagnostic_test_support::EventCapture;
 use crate::renderer::backends::{HtmlBrowserSource, HtmlBrowserViewport};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use tracing::{
+    Level, Metadata,
+    field::{Field, Visit},
+};
 use url::Url;
 
 pub(in crate::renderer::backends::html_subresources) type TestResult<T = ()> = Result<T, String>;
+
+#[derive(Default)]
+struct WarningFields;
+
+impl Visit for WarningFields {
+    fn record_debug(&mut self, _: &Field, _: &dyn std::fmt::Debug) {}
+    fn record_str(&mut self, _: &Field, _: &str) {}
+}
+
+fn warning_event(metadata: &Metadata<'_>) -> bool {
+    metadata.is_event() && *metadata.level() == Level::WARN
+}
+
+pub(in crate::renderer::backends::html_subresources) fn warning_count(
+    action: impl FnOnce(),
+) -> usize {
+    let capture = EventCapture::<WarningFields>::new(warning_event, true);
+    tracing::subscriber::with_default(capture.clone(), action);
+    capture.events.lock().map_or(0, |events| events.len())
+}
 type RequestLog = Arc<Mutex<Vec<String>>>;
 pub(in crate::renderer::backends::html_subresources) type ResourceServer =
     std::thread::JoinHandle<std::io::Result<()>>;
