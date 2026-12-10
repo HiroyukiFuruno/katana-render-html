@@ -3232,6 +3232,55 @@ class PerformanceEvidenceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "historical lock pin differs"):
                 remote_evidence.validate_remote_candidate_build(bundle, self.root, ref, self.head, historical=wrong)
 
+    def test_remote_historical_candidate_authenticates_current_owner_lock_separately(self) -> None:
+        current_lock = self.root / gate.HARNESS_ROOT / "Cargo.lock"
+        controller = current_lock.read_bytes()
+        controller_current = controller + b"\n# current owner fixture\n"
+        controller_sha = hashlib.sha256(controller_current).hexdigest()
+        historical = controller + b"\n# historical fixture\n"
+        historical_sha = hashlib.sha256(historical).hexdigest()
+        current_lock.write_bytes(controller_current)
+        selection = reference_domain.ActiveReference("active", self.head, "b" * 64, "c" * 64,
+                                                     {"lockSha256": historical_sha})
+        rows = [{"path": gate.HARNESS_ROOT + "Cargo.lock", "sha256": historical_sha,
+                 "size": len(historical)}]
+        records = {gate.HARNESS_ROOT + "Cargo.lock": (historical_sha, len(historical))}
+        before = self.add_file("/remote/separate-owner-source", "remote/separate-owner-source",
+                               {"head": self.head, "root": str(self.root)})
+        snapshot = self.add_file("/remote/separate-owner-snapshot", "remote/separate-owner-snapshot", {
+            "records": rows,
+            "digest": hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+        })
+        proof = {"schema": "krr-html-performance-build-artifact-v3", "arm": "candidate", "buildExit": 0,
+                 "lockSha256": historical_sha, "sourceBeforeRef": before, "sourceSnapshotRef": snapshot}
+        ref = self.add_file("/remote/separate-owner-build", "remote/separate-owner-build", proof)
+        self.save_transport()
+        bundle = gate.Bundle(self.bundle)
+        with (
+            patch.object(remote_evidence, "LOCK_SHA", "0" * 64),
+            patch.object(remote_evidence, "selected_historical_lock",
+                         return_value=(historical, historical_sha)) as select,
+            patch.object(remote_evidence, "_historical_reference_source", return_value=records),
+            patch.object(remote_evidence, "current_source", return_value=records),
+            patch.object(remote_evidence.html_performance_owner_lock, "admit_owner_harness_lock",
+                         return_value=(controller_current, controller_sha)) as admit,
+            patch.object(canonical_gate, "git", return_value=historical.decode()),
+        ):
+            with self.assertRaisesRegex(ValueError, "remote tool launcher"):
+                remote_evidence.validate_remote_candidate_build(
+                    bundle, self.root, ref, self.head, historical=selection,
+                )
+            admit.assert_called_once_with(self.root)
+            select.assert_called_once_with(self.root, selection)
+
+            admit.reset_mock()
+            admit.return_value = (b"wrong current owner lock", "e" * 64)
+            with self.assertRaisesRegex(ValueError, "current lock pin differs"):
+                remote_evidence.validate_remote_candidate_build(
+                    bundle, self.root, ref, self.head, historical=selection,
+                )
+            admit.assert_called_once_with(self.root)
+
     def test_remote_candidate_requires_the_admitted_owner_and_snapshot_lock(self) -> None:
         expected = gate.read_json(self.expected_paths[0])
         pair = gate._object(expected["sourcePair"], "source pair")

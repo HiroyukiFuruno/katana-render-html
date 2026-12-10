@@ -103,8 +103,6 @@ def validate_remote_candidate_build(bundle: FileReader, root: Path, reference: o
     owner_lock: tuple[bytes, str] | None = None
     current_lock_sha = sha256(root / HARNESS_ROOT / "Cargo.lock")
     if current_lock_sha != LOCK_SHA:
-        require(historical is None or proof.get("referenceRole") == "fresh-history-source",
-                "current lock pin differs")
         admitted_lock = html_performance_owner_lock.admit_owner_harness_lock(root)
         require(admitted_lock[1] == current_lock_sha, "current lock pin differs")
         if historical is None:
