@@ -134,8 +134,8 @@ html-performance-evidence-produce catalog_manifest max_conditions='' condition_i
       {{HTML_PERFORMANCE_SCIPY_ENV}} python3 scripts/release/run_html_performance.py --bootstrap {{HTML_PERFORMANCE_REPLAY_ARGS}}produce --repo "{{REPO_ROOT}}" "${capacity_args[@]}" --catalog-plan "$manifest" ${batch_args[@]+"${batch_args[@]}"}
 
 # 同一sourceの時間と保持メモリを再検証し、全84条件と現行memory policyを要求する。
-html-performance-nonregression-check:
-    {{HTML_PERFORMANCE_SCIPY_ENV}} python3 scripts/release/run_html_performance.py --bootstrap {{HTML_PERFORMANCE_REPLAY_ARGS}}verify --require-current-memory-policy
+html-performance-nonregression-check evidence_dir='':
+    {{HTML_PERFORMANCE_SCIPY_ENV}} python3 scripts/release/run_html_performance.py --bootstrap {{HTML_PERFORMANCE_REPLAY_ARGS}}verify {{if evidence_dir == "" { "" } else { "--evidence-dir " + quote(evidence_dir) }}} --require-current-memory-policy
 
 # 既存の操作証跡と容量保護から、描画比較で使う候補CLIのビルド証跡を作る。
 html-native-frame-build-proof run_id:

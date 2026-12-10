@@ -211,7 +211,7 @@ jobs:
         run: just html-performance-evidence-produce "${{ steps.html84.outputs.manifest }}"
       - name: Verify paired performance and RSS nonregression
         if: steps.policy.outputs.mode == 'required' && (steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true')
-        run: just html-performance-nonregression-check
+        run: just html-performance-nonregression-check tmp/html-performance-producer/bundle
       - name: Upload immutable paired evidence
         if: steps.policy.outputs.mode == 'required' && (steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true')
         id: paired_performance_upload

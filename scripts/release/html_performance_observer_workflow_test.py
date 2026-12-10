@@ -66,6 +66,15 @@ class ObserverWorkflowTest(unittest.TestCase):
         self.assertNotIn("continue-on-error", observer)
         self.assertLess(steps.index(by_name["Set up Python 3.13"]), steps.index(observer))
         self.assertLess(steps.index(observer), steps.index(capture))
+        measure = by_name["Measure all 84 catalog conditions against baseline"]
+        verify = by_name["Verify paired performance and RSS nonregression"]
+        upload = by_name["Upload immutable paired evidence"]
+        self.assertLess(steps.index(measure), steps.index(verify))
+        self.assertLess(steps.index(verify), steps.index(upload))
+        self.assertEqual(
+            verify["run"],
+            "just html-performance-nonregression-check tmp/html-performance-producer/bundle",
+        )
         observer_text = job.split("      - name: Download and verify font observer\n", 1)[1].split("\n      - name:", 1)[0]
         capture_text = job.split("      - name: Capture all 84 HTML catalog conditions\n", 1)[1].split("\n      - name:", 1)[0]
         for required in (
