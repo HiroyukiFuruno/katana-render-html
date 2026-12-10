@@ -459,9 +459,15 @@ describe("stage score contract", () => {
           trusted as JsonValue,
         ),
       ).toThrow("contract");
-      const swappedPath = path.resolve(
-        "tests/fixtures/drawio/representative/official/basic-11-japanese-labels.png",
-      );
+      const swappedPath = path.join(temporary, "basic-11-japanese-labels.png");
+      const swapped = Bun.spawnSync([
+        "git",
+        "--no-replace-objects",
+        "show",
+        "805d199265c015b515af11f3e5db640a59203d04:tests/fixtures/drawio/representative/official/basic-11-japanese-labels.png",
+      ]);
+      expect(swapped.exitCode).toBe(0);
+      fs.writeFileSync(swappedPath, swapped.stdout);
       expect(() =>
         assertStrictStage90Manifest(
           {

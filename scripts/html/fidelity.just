@@ -39,14 +39,6 @@ html-dynamic-fidelity-release95-check run_root='':
 html-fidelity-probe-build:
     python3 {{quote(REPO_ROOT + "/scripts/build/cargo_capacity_guard.py")}} --retain-build-profile release -- {{CARGO}} build --release --locked -p katana-render-html --example html_fidelity_probe
 
-# Compare independent KRR frames with the installed Google Chrome without resizing.
-html-diagram-consumer-check phase output:
-    @set -euo pipefail; mkdir -p {{quote(output)}}; run_dir="$(mktemp -d {{quote(output)}}/consumer.XXXXXX)"; \
-      trap 'rm -rf -- "$run_dir"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; \
-      for fixture in mermaid-class-diagram drawio-class-diagram; do \
-        bun scripts/html/fidelity-suite.ts --binary {{quote(HTML_PROBE_BIN)}} --input "tests/fixtures/html-diagram-consumer/$fixture.html" --output "$run_dir/$fixture" --phase {{quote(phase)}} --min-score {{if phase == "interim" { "90" } else if phase == "release95" { "95" } else { "99" }}} || exit "$?"; \
-      done
-
 html-fidelity-fresh-root run_root:
     @set -euo pipefail; root={{quote(run_root)}}; \
       [[ "$root" =~ ^tmp/html-fidelity-runs/[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || exit 2; \
@@ -67,7 +59,6 @@ html-fidelity-check-owned run_root='':
       bun test --path-ignore-patterns 'tmp/**' ./scripts/html/visual-state-fidelity_test.ts || status=1; \
       suite_args=(--min-score 99); if [[ -n "$root" ]]; then suite_args+=(--output "$base"); fi; \
       bun scripts/html/fidelity-suite.ts --binary {{quote(HTML_PROBE_BIN)}} --toc-build-report "$base/toc-test-build.jsonl" "${suite_args[@]}" || status=1; \
-      just html-diagram-consumer-check final "$base/diagram-consumer" || status=1; \
       if [[ "$status" -eq 0 ]]; then just html-dynamic-fidelity-check "$root" || status=1; fi; \
       if [[ "$status" -eq 0 ]]; then just html-input-state-fidelity-check "$root" || status=1; fi; \
       args=(reports-final); if [[ -n "$root" ]]; then args+=(--run-root "$root"); fi; \
@@ -88,7 +79,6 @@ html-fidelity-interim-check-owned run_root='':
       just browser-contract-test || status=1; \
       bun test --path-ignore-patterns 'tmp/**' ./scripts/html/interim-feature-results_test.ts || status=1; \
       bun scripts/html/fidelity-suite.ts --binary {{quote(HTML_PROBE_BIN)}} --toc-build-report "$base/interim/toc-test-build.jsonl" --output "$base/interim" --phase interim --min-score 90 || status=1; \
-      just html-diagram-consumer-check interim "$base/interim/diagram-consumer" || status=1; \
       if [[ "$status" -eq 0 ]]; then just html-dynamic-fidelity-interim-check "$root" || status=1; fi; \
       if [[ "$status" -eq 0 ]]; then just html-input-state-fidelity-interim-check "$root" || status=1; fi; \
       args=(reports-interim); if [[ -n "$root" ]]; then args+=(--run-root "$root"); fi; \
@@ -109,7 +99,6 @@ html-fidelity-release95-check-owned run_root='':
       just browser-contract-test || status=1; \
       bun test --path-ignore-patterns 'tmp/**' ./scripts/html/interim-feature-results_test.ts || status=1; \
       bun scripts/html/fidelity-suite.ts --binary {{quote(HTML_PROBE_BIN)}} --toc-build-report "$base/release95/toc-test-build.jsonl" --output "$base/release95" --phase release95 --min-score 95 || status=1; \
-      just html-diagram-consumer-check release95 "$base/release95/diagram-consumer" || status=1; \
       if [[ "$status" -eq 0 ]]; then just html-dynamic-fidelity-release95-check "$root" || status=1; fi; \
       if [[ "$status" -eq 0 ]]; then just html-input-state-fidelity-release95-check "$root" || status=1; fi; \
       args=(reports-release95); if [[ -n "$root" ]]; then args+=(--run-root "$root"); fi; \

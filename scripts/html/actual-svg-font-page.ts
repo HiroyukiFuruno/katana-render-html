@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
+import { waitForStrictSvgExternalImages } from "katana-render-validation/browser/strict-svg-external-images";
 import type { Browser, Page } from "playwright";
-import { waitForStrictSvgExternalImages } from "../mermaid/strict-svg-external-images";
 import type { SvgFontRequest } from "./actual-svg-font-request";
 
 export async function capturePage(browser: Browser, request: SvgFontRequest) {

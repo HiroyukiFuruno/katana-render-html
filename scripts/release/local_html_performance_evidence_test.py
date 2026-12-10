@@ -276,7 +276,7 @@ class LocalHtmlPerformanceEvidenceTests(unittest.TestCase):
             "Attest immutable paired performance artifact",
         ):
             self.assertEqual(steps[name].get("if"), f"{performance_required} && ({expected})")
-        self.assertIn("needs: [native, paired-performance]", layout.workflow_job(workflow, "preflight"))
+        self.assertIn("needs: [native, visual-fidelity, paired-performance]", layout.workflow_job(workflow, "preflight"))
 
     def test_merged_proof_reuses_the_exact_binding_and_host_policy(self) -> None:
         base, head, merge = "b" * 40, "c" * 40, "d" * 40

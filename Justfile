@@ -46,6 +46,21 @@ browser-install:
 runtime-bundle-check:
     bun scripts/runtime-bundles/parser-body-onload-generation.ts --check
 
+html-validation-script-tests:
+    mkdir -p tmp
+    bun test --path-ignore-patterns 'tmp/**' \
+      ./scripts/html/writing-mode-evidence_test.ts \
+      ./scripts/html/reference-capture_test.ts ./scripts/html/fidelity-suite_test.ts \
+      ./scripts/html/scroll-coverage_test.ts ./scripts/html/performance-history_test.ts \
+      ./scripts/html/toc-fidelity_test.ts ./scripts/html/interaction-suite_test.ts \
+      ./scripts/html/visual-state-fidelity_test.ts ./scripts/html/dynamic-fidelity_test.ts \
+      ./scripts/html/interim-feature-results_test.ts ./scripts/html/stage-score_test.ts \
+      ./scripts/html/stage-score-suite_test.ts ./scripts/html/catalog-font-equivalence_test.ts \
+      ./scripts/html/chromium-font-trace_test.ts ./scripts/html/catalog-capture-producer-context_test.ts \
+      ./scripts/html/anonymized-fixture_test.ts ./scripts/html/actual-svg-font-request_test.ts \
+      ./scripts/html/compare-toc-evidence_test.ts ./src/renderer/backends/html_runtime/dom_bootstrap_test.js \
+      ./scripts/runtime-bundles/parser-body-onload-generation.test.ts
+
 html-interaction-check:
     mkdir -p "$(dirname '{{HTML_INTERACTION_REPORT}}')" "{{HTML_INTERACTION_OUTPUT}}"
     KRR_HTML_INTERACTION_REPORT="{{HTML_INTERACTION_REPORT}}" {{CARGO}} test --release --locked -p katana-render-html --lib interaction_state_is_derived_from_the_runtime_snapshot -- --nocapture
@@ -61,7 +76,7 @@ capacity-admission:
 
 # stage90の84条件catalogをChrome/font observer付きで作成する。
 html-performance-catalog-captures output_root prior_observation='' prior_finalized='' chrome_executable='' chrome_sha256='' font_observer='false' diagnostic_conditions='':
-    @set -euo pipefail; root={{quote(output_root)}}; retention=(); if [[ -n {{quote(prior_observation)}} || -n {{quote(diagnostic_conditions)}} ]]; then retention+=(--keep-previous); fi; python3 scripts/hooks/managed_validation_output.py --family html-stage90 --output "$root" "${retention[@]}" -- just html-performance-catalog-captures-owned "$root" {{quote(prior_observation)}} {{quote(prior_finalized)}} {{quote(chrome_executable)}} {{quote(chrome_sha256)}} {{quote(font_observer)}} {{quote(diagnostic_conditions)}}
+    @set -euo pipefail; root={{quote(output_root)}}; retention=(); if [[ -n {{quote(prior_observation)}} || -n {{quote(diagnostic_conditions)}} ]]; then retention+=(--keep-previous); fi; python3 scripts/hooks/managed_validation_output.py --family html-stage90 --output "$root" ${retention[@]+"${retention[@]}"} -- just html-performance-catalog-captures-owned "$root" {{quote(prior_observation)}} {{quote(prior_finalized)}} {{quote(chrome_executable)}} {{quote(chrome_sha256)}} {{quote(font_observer)}} {{quote(diagnostic_conditions)}}
 
 [private]
 html-performance-catalog-captures-owned output_root prior_observation='' prior_finalized='' chrome_executable='' chrome_sha256='' font_observer='false' diagnostic_conditions='':

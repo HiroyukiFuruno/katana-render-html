@@ -75,10 +75,14 @@ class ObserverWorkflowTest(unittest.TestCase):
         fallback = "steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'"
         observer = by_name["Download and verify font observer"]
         capture = by_name["Capture all 84 HTML catalog conditions"]
+        imagemagick = by_name["Install ImageMagick for the macOS browser comparison"]
         self.assertEqual(observer.get("if"), fallback)
         self.assertEqual(capture.get("if"), fallback)
+        self.assertEqual(imagemagick.get("if"), fallback)
+        self.assertEqual(imagemagick["run"], "brew install imagemagick")
         self.assertNotIn("continue-on-error", observer)
         self.assertLess(steps.index(by_name["Set up Python 3.13"]), steps.index(observer))
+        self.assertLess(steps.index(imagemagick), steps.index(by_name["Verify real interaction state"]))
         self.assertLess(steps.index(observer), steps.index(capture))
         measure = by_name["Measure all 84 catalog conditions against baseline"]
         verify = by_name["Verify paired performance and RSS nonregression"]
@@ -121,7 +125,41 @@ class ObserverWorkflowTest(unittest.TestCase):
         self.assertNotIn("contents: write", job)
         self.assertIn("attestations: write", job)
         self.assertIn("id-token: write", job)
-        self.assertIn("needs: [native, paired-performance]", workflow_job(workflow, "preflight"))
+        self.assertIn("needs: [native, visual-fidelity, paired-performance]", workflow_job(workflow, "preflight"))
+
+    def test_owner_visual_fidelity_and_interaction_are_required_by_preflight(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/html-native.yml").read_text(encoding="utf8")
+        job = workflow_job(workflow, "visual-fidelity")
+        steps = workflow_steps(job)
+        by_name = {step.get("name"): step for step in steps}
+        scripts = by_name["Verify HTML validation scripts"]
+        probe = by_name["Verify the final table comparison before the catalog"]
+        fidelity = by_name["Compare HTML against Chrome for the authorized release phase"]
+        interactions = by_name["Compare HTML interactions against Chrome"]
+        self.assertEqual(scripts["run"], "just html-validation-script-tests")
+        self.assertEqual(fidelity["run"], "just html-release-fidelity-check")
+        self.assertEqual(interactions["run"], "just html-interaction-check")
+        self.assertLess(steps.index(scripts), steps.index(probe))
+        self.assertLess(steps.index(probe), steps.index(fidelity))
+        self.assertLess(steps.index(fidelity), steps.index(interactions))
+        for step in (scripts, probe, fidelity, interactions):
+            self.assertNotIn("continue-on-error", step)
+        probe_text = job.split("      - name: Verify the final table comparison before the catalog\n", 1)[1].split(
+            "\n      - name:", 1
+        )[0]
+        self.assertIn("tests/fixtures/html/aspects/table.html --viewport 620x900", probe_text)
+        self.assertIn("--phase final --min-score 99", probe_text)
+        evidence = by_name["Upload HTML interaction evidence"]
+        self.assertLess(steps.index(interactions), steps.index(evidence))
+        self.assertEqual(
+            evidence["if"],
+            "always() && (steps.visual-interaction.outcome == 'success' || steps.visual-interaction.outcome == 'failure')",
+        )
+        self.assertIn("tmp/html-interaction-suite", job)
+        preflight = workflow_job(workflow, "preflight")
+        self.assertIn("VISUAL_RESULT: ${{ needs.visual-fidelity.result }}", preflight)
+        self.assertIn('test "$VISUAL_RESULT" = success', preflight)
 
     def test_release_preflight_acquires_before_formal_memory_verification(self) -> None:
         root = Path(__file__).resolve().parents[2]
