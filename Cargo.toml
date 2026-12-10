@@ -93,5 +93,7 @@ katana-svg-engine = { version = "=0.4.26", features = ["test-support"] }
 tempfile = "=3.27.0"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+core-foundation = "=0.10.1"
+core-text = "=22.0.0"
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFString", "CFURL"] }
 objc2-core-text = { version = "=0.3.2", default-features = false, features = ["CTFont", "CTFontDescriptor", "CTFontManager", "CTFontTraits", "objc2-core-graphics"] }
