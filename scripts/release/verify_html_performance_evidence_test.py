@@ -4004,7 +4004,47 @@ class PerformanceEvidenceTest(unittest.TestCase):
                                          current_sha, "common/candidate-build.json", artifact_sha)
             inner_verify.assert_called_once()
             build_verify.assert_called_once()
+            self.assertIs(build_verify.call_args.kwargs["admit_current_owner_lock"], True)
             self.assertEqual(source_context.call_count, 2)
+
+    def test_reuse_admits_owner_lock_only_for_the_current_candidate(self) -> None:
+        lock = self.root / gate.HARNESS_ROOT / "Cargo.lock"
+        owner_bytes = lock.read_bytes()
+        owner_sha = gate.sha256(lock)
+        proof_path = Path(self.temp.name) / "admitted-owner-build.json"
+        proof = {"schema": "krr-html-performance-build-artifact-v3", "arm": "candidate",
+                 "buildExit": 0, "lockSha256": owner_sha, "sourceBeforeRef": {}}
+        proof_path.write_text(json.dumps(proof))
+        reader = Mock(spec=gate.Bundle)
+        reader.file.return_value = proof_path
+        reader.json.side_effect = ValueError("reached source evidence validation")
+
+        with (patch.object(gate, "LOCK_SHA", "0" * 64),
+              patch.object(gate.html_performance_owner_lock, "admit_owner_harness_lock",
+                           return_value=(owner_bytes, owner_sha)) as admit):
+            with self.assertRaisesRegex(ValueError, "build artifact lock differs"):
+                gate._validate_build_proof(reader, self.root, {}, "candidate")
+            admit.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "reached source evidence validation"):
+                gate._validate_build_proof(
+                    reader, self.root, {}, "candidate", admit_current_owner_lock=True,
+                )
+            admit.assert_called_once_with(self.root)
+            reader.json.reset_mock()
+            for wrong in ("head closure mismatch", "owner bytes mismatch", "proof digest mismatch"):
+                with self.subTest(wrong=wrong):
+                    admit.side_effect = (
+                        ValueError("immutable HTML performance parent lock is unavailable")
+                        if wrong == "head closure mismatch" else None)
+                    admit.return_value = (b"different owner lock" if wrong == "owner bytes mismatch"
+                                          else owner_bytes, owner_sha)
+                    proof["lockSha256"] = "f" * 64 if wrong == "proof digest mismatch" else owner_sha
+                    proof_path.write_text(json.dumps(proof))
+                    with self.assertRaisesRegex(ValueError, "lock .*unavailable|harness lock differs|artifact lock differs"):
+                        gate._validate_build_proof(
+                            reader, self.root, {}, "candidate", admit_current_owner_lock=True,
+                        )
+                    reader.json.assert_not_called()
 
     def test_v3_formal_requires_current_proof_and_shared_fixed_inputs(self) -> None:
         from html_performance_source_reuse import SourceReuseContext

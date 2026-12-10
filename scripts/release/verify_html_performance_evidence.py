@@ -1422,7 +1422,8 @@ def _validate_build_proof(bundle: FileReader, root: Path, reference: object, arm
                            controller_reuse_context: object = None,
                            historical_reference: object = None,
                            fresh_source_root: Path | None = None,
-                           owner_lock: tuple[bytes, str] | None = None) -> JsonObject:
+                           owner_lock: tuple[bytes, str] | None = None,
+                           admit_current_owner_lock: bool = False) -> JsonObject:
     proof_path = bundle.file(reference)
     proof = read_json(proof_path)
     require(proof.get("schema") == "krr-html-performance-build-artifact-v3", "unsupported build artifact schema")
@@ -1435,6 +1436,10 @@ def _validate_build_proof(bundle: FileReader, root: Path, reference: object, arm
     source_root = root if fresh_source_root is None else fresh_source_root
     harness = source_root / HARNESS_ROOT.rstrip("/")
     current_lock_sha = sha256(root / HARNESS_ROOT / "Cargo.lock")
+    if admit_current_owner_lock and current_lock_sha != LOCK_SHA:
+        require(arm == "candidate" and historical_reference is None and owner_lock is None,
+                "current owner lock requires an unbound candidate")
+        owner_lock = html_performance_owner_lock.admit_owner_harness_lock(root)
     if owner_lock is not None:
         require(owner_lock[1] == current_lock_sha and owner_lock[0] == (root / HARNESS_ROOT / "Cargo.lock").read_bytes(),
                 "owner harness lock differs")
@@ -3935,7 +3940,9 @@ def validate_expected_builds(bundle: Bundle, root: Path, first_expected: JsonObj
                     require(owner_lock[1] == proof_lock, "unapproved owner harness lock")
             validated[arm] = _validate_build_proof(
                 bundle, root, arm_value.get("build_artifact_ref"), arm, git_query=git_query,
-                reuse_context=reuse_context, owner_lock=owner_lock)
+                reuse_context=reuse_context, owner_lock=owner_lock,
+                admit_current_owner_lock=(arm == "candidate" and reuse_context is not None
+                                          and expected_baseline != DEFAULT_BASELINE_ARM_ID))
     contract_value = first_expected.get("referenceParent")
     if isinstance(contract_value, dict) and contract_value.get("referenceKind") == "fresh-history-source":
         require(all(validated["baseline"].get(key) == validated["candidate"].get(key) for key in (
@@ -3973,7 +3980,8 @@ def _same_binary_v3_reuse_context(
     _, old = _v3_origin_and_endpoints(bundle, root, expected, result, before,
                                       bundle.json(endpoints.get("end")), git_query=git_query)
     ref = current_bundle.relative_reference(current.artifact_path, current.artifact_sha256)
-    new = _validate_build_proof(current_bundle, root, ref, "candidate", git_query=git_query)
+    new = _validate_build_proof(current_bundle, root, ref, "candidate", git_query=git_query,
+                                admit_current_owner_lock=True)
     require(new.get("head") == live_head, "current build source differs")
     for key in ("binarySha256", "lockSha256", "cargoExecutableSha256", "rustcExecutableSha256",
                 "buildEnvironmentSha256", "toolVersions", "cargoConfigPins",
@@ -4377,7 +4385,8 @@ def _verify_source_reuse_impl(directory: Path, root: Path, measured_manifest_sha
     current_bundle = Bundle(build_directory)
     require(current_bundle.manifest["head"] == eligible_head, "current build bundle HEAD differs")
     build_ref = current_bundle.relative_reference(build_artifact_path, build_artifact_sha256)
-    new_build = _validate_build_proof(current_bundle, root, build_ref, "candidate", git_query=git_query)
+    new_build = _validate_build_proof(current_bundle, root, build_ref, "candidate", git_query=git_query,
+                                      admit_current_owner_lock=True)
     for key in ("binarySha256", "lockSha256", "cargoExecutableSha256", "rustcExecutableSha256"):
         require(old_build[key] == new_build[key], "measured and current build differ: " + key)
     from html_performance_source_reuse import SourceReuseContext
