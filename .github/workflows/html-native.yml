@@ -66,9 +66,6 @@ jobs:
           git fetch --no-tags --no-recurse-submodules --no-write-fetch-head
           https://github.com/HiroyukiFuruno/katana-render-runtime.git
           805d199265c015b515af11f3e5db640a59203d04:refs/katana/html-split-source
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13'
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: '1.100.1'
@@ -119,6 +116,7 @@ jobs:
               --phase final --min-score 99 --output "$output"
           fi
       - name: Compare HTML against Chrome for the authorized release phase
+        id: visual-catalog
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         timeout-minutes: 35
@@ -128,7 +126,9 @@ jobs:
         timeout-minutes: 15
         run: just html-interaction-check
       - name: Upload HTML comparison evidence
-        if: always()
+        if: >-
+          always() && (steps.visual-probe.outputs.directory != '' ||
+          steps.visual-catalog.outcome == 'success' || steps.visual-catalog.outcome == 'failure')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: html-chrome-fidelity

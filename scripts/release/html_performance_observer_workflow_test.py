@@ -131,6 +131,7 @@ class ObserverWorkflowTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/html-native.yml").read_text(encoding="utf8")
         job = workflow_job(workflow, "visual-fidelity")
+        self.assertNotIn("actions/setup-python@", job)
         steps = workflow_steps(job)
         by_name = {step.get("name"): step for step in steps}
         scripts = by_name["Verify HTML validation scripts"]
@@ -156,6 +157,11 @@ class ObserverWorkflowTest(unittest.TestCase):
         self.assertIn('--min-score 99 --output "$base"', final)
         self.assertIn("\n            tmp/html-fidelity\n", job)
         self.assertIn("!tmp/html-fidelity/**/toc-test-build.jsonl", job)
+        comparison_evidence = job.split("      - name: Upload HTML comparison evidence\n", 1)[1].split(
+            "\n      - name:", 1
+        )[0]
+        self.assertIn("steps.visual-probe.outputs.directory != ''", comparison_evidence)
+        self.assertIn("steps.visual-catalog.outcome == 'failure'", comparison_evidence)
         evidence = by_name["Upload HTML interaction evidence"]
         self.assertLess(steps.index(interactions), steps.index(evidence))
         self.assertEqual(
