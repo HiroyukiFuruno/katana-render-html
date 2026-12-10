@@ -26,6 +26,23 @@ COVERAGE_TEST_ONLY_IGNORE_FILENAME_REGEX := "(^|[/\\\\])scripts[/\\\\]html[/\\\\
 html-performance-lock-pin-check:
     python3 -m unittest discover -s scripts/release -p verify_html_performance_evidence_test.py -k test_current_harness_lock_matches_explicit_pin --failfast
 
+# 所有する依存を更新し、公開済みの描画クレートとの版契約を維持する。
+update:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rustup update stable
+    node_version="$(npm view node version)"
+    [[ "$(npm exec --yes --package="node@$node_version" -- node --version)" == "v$node_version" ]]
+    {{CARGO}} +stable upgrade --incompatible allow --pinned allow \
+      --exclude katana-js-runtime --exclude katana-render-contract \
+      --exclude katana-render-support --exclude katana-svg-engine --exclude katana-diagram-bridge \
+      --exclude html5ever --exclude markup5ever
+    {{CARGO}} +stable upgrade --incompatible allow --package html5ever --package markup5ever
+    {{CARGO}} +stable update
+    bun update --latest '!katana-render-validation'
+    bun install --frozen-lockfile
+    printf '%s\n' "$node_version" > .node-version
+
 # 固定元から移管された依存の同一性と、現HEADのハーネスロックを照合する。
 html-performance-owner-lock-check:
     #!/usr/bin/env bash

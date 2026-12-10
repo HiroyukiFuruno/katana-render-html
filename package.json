@@ -4,10 +4,10 @@
   "type": "module",
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
-    "@moonrepo/cli": "2.6.8",
+    "@moonrepo/cli": "2.6.9",
     "@swc/core": "1.16.30",
     "katana-render-validation": "github:HiroyukiFuruno/katana-render-validation#e4cf0c8bba292b5100b26ef594eb2165161180fd",
-    "playwright": "1.65.2",
+    "playwright": "1.66.0",
     "typescript": "7.0.2",
     "zod": "4.6.7"
   }

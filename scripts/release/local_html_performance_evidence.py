@@ -25,7 +25,7 @@ with native_coverage_import_path() as shared_release:
 
 OWNER_ROOT = Path(__file__).resolve().parents[2]
 OWNER_WORKFLOW = OWNER_ROOT / gate.OWNER_WORKFLOW_PATH
-OWNER_WORKFLOW_SHA256 = "089aa034585aeced6057eb159a31b1a5ed1720de15e01862a3d88e5e0702181f"
+OWNER_WORKFLOW_SHA256 = "e8c125a64cbec22b613e83e5944ef391640e14eeb8a642680ea3888f55ff7f20"
 MARKER = "<!-- krr-local-html-performance:v1 -->"
 SCHEMA = "krr-local-html-performance-v2"
 COMMAND = "verify_html_performance_evidence.verify"
