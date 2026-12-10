@@ -156,16 +156,19 @@ class HtmlPerformanceRunnerTest(unittest.TestCase):
         with patch.object(runner, "installed_identity", side_effect=("before", "after")), patch.object(subprocess, "run", return_value=completed):
             self.assertEqual(runner.run_mode("test", ()), 37)
 
-    def test_fixed_test_mode_rechecks_installed_inputs_for_reuse(self) -> None:
+    def test_owner_test_mode_executes_release_suite_and_rechecks_installed_inputs(self) -> None:
         with (
-            patch.object(runner, "installed_identity", side_effect=("before", "current", "before")),
-            patch("automation_release_test_cache.ensure") as ensure,
-            patch("automation_release_test_identity.input_digest", return_value="bound") as digest,
+            patch.object(runner, "installed_identity", return_value="bound") as identity,
+            patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run,
         ):
-            ensure.side_effect = lambda _repo, _python, _env, identity, **_kwargs: 0 if identity() == "bound" else 1
-            self.assertEqual(runner.run_mode("test", (), reuse_release_tests=True), 0)
-        digest.assert_called_once_with(runner.ROOT, ensure.call_args.args[2], "current")
-        self.assertEqual(ensure.call_args.kwargs, {"verify_only": False})
+            self.assertEqual(runner.run_mode("test", ()), 0)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][1:], [
+            "-m", "unittest", "discover", "-s", "scripts/release", "-p", "*_test.py", "--failfast",
+        ])
+        self.assertEqual(run.call_args.kwargs["cwd"], runner.ROOT)
+        self.assertEqual(run.call_args.kwargs["env"][runner.IDENTITY_ENV], "bound")
+        self.assertEqual(identity.call_count, 2)
 
     def test_identity_is_stable_when_inventory_order_changes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
