@@ -162,7 +162,8 @@ jobs:
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository))
-    runs-on: macos-26
+    # 固定観測器が実フォントを識別できるmacOS 27のApple Siliconランナーを使用する。
+    runs-on: xcode-27
     timeout-minutes: 360
     permissions:
       actions: read

@@ -131,7 +131,7 @@ class ObserverWorkflowTest(unittest.TestCase):
         self.assertIn('"$OBSERVER_EXECUTABLE" "$OBSERVER_SHA256" true "$layout $navigation $table"', precheck_text)
         self.assertIn('if report["testedConditionIds"] != sys.argv[2:]:', precheck_text)
         self.assertIn('if rejections:', precheck_text)
-        self.assertIn("runs-on: macos-26", job)
+        self.assertIn("runs-on: xcode-27", job)
         self.assertIn("needs: native", job)
         self.assertIn("actions: read", job)
         self.assertIn("contents: read", job)
