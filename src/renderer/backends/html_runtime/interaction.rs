@@ -61,8 +61,8 @@ fn event_error<T>(_error: T) -> HtmlRuntimeError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::markdown::diagram_js_runtime::DiagramV8Runtime;
     use crate::renderer::backends::html_runtime::script::evaluate_value;
+    use katana_js_runtime::JsRuntime;
 
     #[test]
     fn interaction_error_helpers_preserve_contract_messages() {
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn event_default_prevented_returns_js_exception_when_lookup_throws() {
-        DiagramV8Runtime::ensure_initialized();
+        JsRuntime::initialize();
 
         let mut isolate = v8::Isolate::new(Default::default());
         v8::scope!(let handle_scope, &mut isolate);

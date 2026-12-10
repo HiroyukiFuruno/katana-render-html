@@ -48,8 +48,8 @@ mod tests {
 
     #[test]
     fn exception_message_reports_empty_try_catch() {
-        crate::markdown::diagram_js_runtime::DiagramV8Runtime::ensure_initialized();
-        crate::markdown::diagram_js_runtime::DiagramV8Runtime::with_empty_try_catch(|scope| {
+        katana_js_runtime::JsRuntime::initialize();
+        katana_js_runtime::JsRuntime::with_context(|scope| {
             assert_eq!(exception_message(scope), "unknown V8 exception");
         });
     }

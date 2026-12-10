@@ -1108,6 +1108,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-text",
  "percent-encoding",
+ "read-fonts 0.47.0",
  "roxmltree",
  "rstest",
  "rustybuzz",

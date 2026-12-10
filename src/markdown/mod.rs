@@ -4,7 +4,6 @@
 mod chrome_font_identity_probe_tests;
 
 pub mod diagram_js_runtime {
-    pub use katana_diagram_bridge::DiagramV8Runtime;
     pub use katana_js_runtime::DiagramRuntimeScript;
 }
 
