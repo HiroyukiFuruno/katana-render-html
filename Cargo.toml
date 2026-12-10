@@ -7,7 +7,7 @@ rust-version = "1.96.0"
 license = "MIT"
 description = "KatanA HTML rendering and browser sessions."
 repository = "https://github.com/HiroyukiFuruno/katana-render-html"
-publish = false
+publish = ["crates-io"]
 
 [workspace]
 resolver = "2"
