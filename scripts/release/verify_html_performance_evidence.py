@@ -1438,6 +1438,9 @@ def _validate_build_proof(bundle: FileReader, root: Path, reference: object, arm
     if owner_lock is not None:
         require(owner_lock[1] == current_lock_sha and owner_lock[0] == (root / HARNESS_ROOT / "Cargo.lock").read_bytes(),
                 "owner harness lock differs")
+    elif fresh_source_root is not None and current_lock_sha != LOCK_SHA:
+        controller_lock = html_performance_owner_lock.admit_owner_harness_lock(root)
+        require(controller_lock[1] == current_lock_sha, "owner harness lock differs")
     else:
         require(current_lock_sha == LOCK_SHA, "build artifact lock differs")
     historical_lock: tuple[bytes, str] | None = None
@@ -3922,9 +3925,17 @@ def validate_expected_builds(bundle: Bundle, root: Path, first_expected: JsonObj
                 validated[arm] = _validate_reference_parent_wrapper(
                     bundle, root, first_expected, git_query=git_query)
         else:
+            owner_lock: tuple[bytes, str] | None = None
+            if arm == "candidate" and reuse_context is None and expected_baseline != DEFAULT_BASELINE_ARM_ID:
+                proof = bundle.json(arm_value.get("build_artifact_ref"))
+                proof_lock = _text(proof.get("lockSha256"), "build artifact lock SHA")
+                digest(proof_lock)
+                if proof_lock != LOCK_SHA:
+                    owner_lock = html_performance_owner_lock.admit_owner_harness_lock(root)
+                    require(owner_lock[1] == proof_lock, "unapproved owner harness lock")
             validated[arm] = _validate_build_proof(
                 bundle, root, arm_value.get("build_artifact_ref"), arm, git_query=git_query,
-                reuse_context=reuse_context)
+                reuse_context=reuse_context, owner_lock=owner_lock)
     contract_value = first_expected.get("referenceParent")
     if isinstance(contract_value, dict) and contract_value.get("referenceKind") == "fresh-history-source":
         require(all(validated["baseline"].get(key) == validated["candidate"].get(key) for key in (

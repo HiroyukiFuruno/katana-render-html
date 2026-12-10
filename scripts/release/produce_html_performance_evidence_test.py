@@ -518,7 +518,8 @@ class CatalogProducerOperationTest(unittest.TestCase):
                 "baseline": producer.ArmBuildResult([], baseline_binary,
                                                      gate.sha256(baseline_binary), {}, []),
                 "candidate": producer.ArmBuildResult([], candidate_binary,
-                                                      gate.sha256(candidate_binary), {}, []),
+                                                      gate.sha256(candidate_binary),
+                                                      {"lockSha256": gate.LOCK_SHA}, []),
             }
             refs: dict[str, typed_producer.FilePin] = {
                 arm: {"path": str(root / (arm + ".json")), "sha256": "b" * 64}
@@ -547,6 +548,20 @@ class CatalogProducerOperationTest(unittest.TestCase):
             self.assertEqual(fresh_arms["fresh-history-source-record"]["source_snapshot_sha256"], "e" * 64)
             self.assertEqual(fresh_arms["candidate"]["source_snapshot_sha256"], "c" * 64)
             self.assertEqual(fresh_arms["fresh-history-source-record"]["binary_sha256"], gate.sha256(baseline_binary))
+
+    def test_candidate_arm_keeps_admitted_build_lock(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            binary = Path(temporary).resolve() / "candidate"
+            binary.write_bytes(b"candidate")
+            owner_sha = "a" * 64
+            build = producer.ArmBuildResult(
+                [], binary, gate.sha256(binary), {"lockSha256": owner_sha}, [],
+            )
+            arms = producer.expected_arm_pins(
+                {"candidate": build}, "b" * 64,
+                {"candidate": {"path": "/candidate.json", "sha256": "c" * 64}},
+            )
+            self.assertEqual(arms["candidate"]["lock_sha256"], owner_sha)
 
     def test_planned_reference_binary_requires_exact_authenticated_transport(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -3530,7 +3545,8 @@ class WorkerAttemptContractTest(unittest.TestCase):
         candidate_binary = self.root / "candidate-worker"
         candidate_binary.write_bytes(b"candidate worker")
         candidate_build = typed_producer.ArmBuildResult(
-            [], candidate_binary, gate.sha256(candidate_binary), {}, [])
+            [], candidate_binary, gate.sha256(candidate_binary),
+            {"lockSha256": gate.LOCK_SHA}, [])
         snapshot: typed_producer.FilePin = {
             "path": str(self.plan), "sha256": gate.sha256(self.plan)}
         artifact: typed_producer.FilePin = {

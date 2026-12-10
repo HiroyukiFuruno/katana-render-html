@@ -151,9 +151,16 @@ def candidate_build_locks(root: Path) -> Iterator[None]:
     hooks = str(Path(__file__).resolve().parents[1] / "hooks")
     sys.path.insert(0, hooks)
     try:
-        from local_review_lock import review_lock
+        from shared_validation_hooks import shared_validation_hooks
     finally:
         sys.path.remove(hooks)
+    with shared_validation_hooks() as shared_hooks:
+        import local_review_lock
+
+        module_path = local_review_lock.__file__
+        gate.require(module_path is not None and Path(module_path).resolve(strict=True)
+                     == shared_hooks / "local_review_lock.py", "shared review lock module origin differs")
+        review_lock = local_review_lock.review_lock
     with ExitStack() as locks:
         lock_paths = (
             root / ".moon/cache/krr-terminal-report.lock",
@@ -530,8 +537,6 @@ def guarded_arm_build(root: Path, harness: Path, arm: str, binding: CapacityBind
 
     gate.require(arm in {"baseline", "candidate"}, "measurement arm differs")
     gate.require(owner_lock is None or arm == "candidate", "owner lock requires the candidate arm")
-    gate.require(not (owner_lock is not None and historical_source is not None),
-                 "owner lock and historical source cannot be combined")
     target = root / "target"
     gate.require(target.resolve() == target and not target.is_symlink(), "canonical capacity target required")
     environment = dict(os.environ)
@@ -605,8 +610,10 @@ def guarded_arm_build(root: Path, harness: Path, arm: str, binding: CapacityBind
             gate.require(not path.is_symlink() and path.resolve() == path and relative in records
                          and records[relative] == (gate.sha256(path), path.stat().st_size), message)
     validate_required("capacity/manifest source binding differs")
-    expected_lock_sha = (owner_lock_sha256 or
-                         (historical_lock[1] if historical_lock is not None else gate.LOCK_SHA))
+    # The controller can use the split lock while the reference is rebuilt from its original lock.
+    build_owner_lock = owner_lock if historical_lock is None else None
+    expected_lock_sha = (historical_lock[1] if historical_lock is not None
+                         else owner_lock_sha256 or gate.LOCK_SHA)
     gate.require(gate.sha256(harness / "Cargo.lock") == expected_lock_sha, "common lock pin differs")
     config_pins = [(path, gate.sha256(path)) for path in configs]
     metadata = _measurement_command(
@@ -627,7 +634,7 @@ def guarded_arm_build(root: Path, harness: Path, arm: str, binding: CapacityBind
     gate.require(all(gate.sha256(path) == pin for path, pin in config_pins), "Cargo configuration changed during metadata")
     validate_required("capacity/manifest source changed during metadata")
     expected = expected_build(source_root, harness, arm, value, environment,
-                              historical_lock=historical_lock, owner_lock=owner_lock)
+                              historical_lock=historical_lock, owner_lock=build_owner_lock)
     cargo_version = command([str(cargo_tool.launcher), "-vV"], text=True,
         cwd=root, env=environment, role="tool-query", log_directory=lifecycle_logs)
     rustc_version = command([str(rustc_tool.launcher), "-vV"], text=True,
@@ -741,13 +748,17 @@ def expected_arm_pins(builds: Mapping[str, ArmBuildResult], snapshot_sha256: str
                            if arm == "baseline" and reference_parent is not None else
                            fresh_snapshot_sha256 if arm == "baseline" and fresh_snapshot_sha256 is not None
                            else snapshot_sha256)
+        lock_sha = (reference_parent.lock_sha256
+                    if arm == "baseline" and reference_parent is not None
+                    else fresh_lock_sha256 if arm == "baseline" and fresh_lock_sha256 is not None
+                    else gate._text(build.proof.get("lockSha256"), "candidate build lock")
+                    if arm == "candidate"
+                    else gate.LOCK_SHA)
+        gate.digest(lock_sha)
         arms[baseline_id if arm == "baseline" else arm] = {
             "binary_sha256": build.binary_sha256,
             "source_snapshot_sha256": source_snapshot,
-            "lock_sha256": (reference_parent.lock_sha256
-                            if arm == "baseline" and reference_parent is not None
-                            else fresh_lock_sha256 if arm == "baseline" and fresh_lock_sha256 is not None
-                            else gate.LOCK_SHA),
+            "lock_sha256": lock_sha,
             "build_artifact_ref": build_artifact_refs[arm],
         }
     return arms
@@ -3453,6 +3464,13 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                               "referenceKind": "fresh-history-source", "recordId": selected.record_id,
                               "originalArm": "candidate", "publishedSdk": False,
                               "parentHead": selected.source_head}
+    owner_lock: tuple[bytes, str] | None = None
+    if fresh_reference is not None and fixed_epoch is None and resume_batch is None:
+        harness_lock = root / gate.HARNESS_ROOT / "Cargo.lock"
+        current_lock_sha = gate.sha256(harness_lock)
+        if current_lock_sha != gate.LOCK_SHA:
+            owner_lock = html_performance_owner_lock.admit_owner_harness_lock(root)
+            gate.require(owner_lock[1] == current_lock_sha, "owner harness lock differs")
     _measurement_command(["just", "runtime-bundle-check"], cwd=root, role="preflight", log_directory=lifecycle)
     require_source_stable("source changed during runtime bundle check")
     if capacity_document is None or capacity_document_sha256 is None:
@@ -3475,7 +3493,8 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
             )
     harness = root / gate.HARNESS_ROOT
     lock = harness / "Cargo.lock"
-    gate.require(gate.sha256(lock) == gate.LOCK_SHA, "common lock pin differs")
+    expected_current_lock = gate.LOCK_SHA if owner_lock is None else owner_lock[1]
+    gate.require(gate.sha256(lock) == expected_current_lock, "common lock pin differs")
     fixture: Path | None = None
     dom: Path | None = None
     plan: OperationPlan | None = None
@@ -3585,10 +3604,11 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
             build = guarded_arm_build(root, fresh_inputs.source_root / gate.HARNESS_ROOT, "candidate",
                                       binding, source_records, output / "builds" / arm,
                                       historical_source=(fresh_inputs.source_root, fresh_reference),
-                                      git_query=git_query)
+                                      git_query=git_query, owner_lock=owner_lock)
         else:
             build = guarded_arm_build(root, harness, arm, binding, source_records,
-                                      output / "builds" / arm)
+                                      output / "builds" / arm,
+                                      owner_lock=owner_lock if arm == "candidate" else None)
         capacity_configs = build.configs
         if arm == "baseline" and reference_wrapper_pin is not None:
             build_artifact_pin = reference_wrapper_pin
