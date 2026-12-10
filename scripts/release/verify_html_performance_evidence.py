@@ -443,10 +443,13 @@ def validate_context_input_refs(
 
 
 def planned_execution_inputs(root: Path, expected: JsonObject,
-                             binaries: Mapping[str, JsonObject]) -> list[JsonObject]:
+                             binaries: Mapping[str, JsonObject], *,
+                             controller_lock_sha: str | None = None) -> list[JsonObject]:
     arms = _object(expected["arms"], "expected arms")
     baseline = baseline_arm_id(expected)
     require(set(binaries) == {"baseline", "candidate"}, "execution binary roles differ")
+    if controller_lock_sha is not None:
+        digest(controller_lock_sha)
     refs: list[JsonObject] = []
     for role, raw_arm in (("baseline", baseline), ("candidate", "candidate")):
         binary = binaries[role]
@@ -463,7 +466,8 @@ def planned_execution_inputs(root: Path, expected: JsonObject,
     fixture = (_text(_object(catalog, "catalog condition")["fixture_path"], "fixture path")
                if catalog is not None else str(root / "tests/fixtures/html/interaction-fidelity.html"))
     refs.extend([{"path": fixture, "sha256": expected["fixture_sha256"]},
-                 {"path": str(root / HARNESS_ROOT / "Cargo.lock"), "sha256": LOCK_SHA}])
+                 {"path": str(root / HARNESS_ROOT / "Cargo.lock"),
+                  "sha256": controller_lock_sha or LOCK_SHA}])
     return refs
 
 
@@ -3667,7 +3671,10 @@ def validate_attempt(bundle: Bundle, root: Path, attempt: JsonObject, *,
     context_inputs = validate_context_input_refs(
         before_context, expected, _object(source_pair["snapshot"], "snapshot reference"),
         capture_ref if catalog_expected is not None else None, link_capture_refs, provenance_refs,
-        planned_execution_inputs(recorded_root if catalog_expected is not None else root, expected, binary_refs),
+        planned_execution_inputs(
+            recorded_root if catalog_expected is not None else root, expected, binary_refs,
+            controller_lock_sha=source["source"][HARNESS_ROOT + "Cargo.lock"][0],
+        ),
     )
     require(manifest["measurement_executed"] is True and manifest["input_sha256"] == expected["fixture_sha256"] and manifest["environment_sha256"] == provenance["environment_sha256"], "runner context differs")
     if catalog_expected is not None:

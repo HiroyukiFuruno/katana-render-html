@@ -4992,6 +4992,23 @@ class BaselineArmContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source ref inventory differs"):
             gate.planned_execution_inputs(Path("/repo"), expected, binaries)
 
+    def test_planned_execution_uses_authenticated_controller_lock(self) -> None:
+        expected: JsonObject = {"fixture_sha256": "f" * 64,
+            "arms": {gate.DEFAULT_BASELINE_ARM_ID: {"binary_sha256": "a" * 64,
+                        "build_artifact_ref": {"path": "/baseline/proof", "sha256": "b" * 64}},
+                     "candidate": {"binary_sha256": "c" * 64,
+                        "build_artifact_ref": {"path": "/candidate/proof", "sha256": "d" * 64}}}}
+        binaries: dict[str, JsonObject] = {"baseline": {"path": "/baseline/bin", "sha256": "a" * 64},
+                                            "candidate": {"path": "/candidate/bin", "sha256": "c" * 64}}
+        owner_sha = "e" * 64
+        planned = gate.planned_execution_inputs(Path("/repo"), expected, binaries,
+                                                controller_lock_sha=owner_sha)
+        self.assertIn({"path": "/repo/scripts/html/performance-harness/Cargo.lock",
+                       "sha256": owner_sha}, planned)
+        with self.assertRaisesRegex(ValueError, "invalid SHA256"):
+            gate.planned_execution_inputs(Path("/repo"), expected, binaries,
+                                          controller_lock_sha="not-a-sha")
+
     def test_fresh_reference_keeps_distinct_role_and_no_legacy_exception(self) -> None:
         expected: JsonObject = {"referenceParent": {"role": "fresh-history-source-record",
                                 "armId": "fresh-history-source-record", "recordId": "record",

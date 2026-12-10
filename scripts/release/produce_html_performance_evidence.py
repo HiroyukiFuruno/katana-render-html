@@ -1796,6 +1796,7 @@ def _preflight_planned_transport(
     reference_contract: gate.JsonObject | None, catalog_refs: Mapping[str, object],
     condition_refs: Sequence[FilePin], bundles: Sequence[gate.Bundle],
     transport_sources: Mapping[str, Path], resumed_bundle: gate.Bundle | None,
+    owner_lock: tuple[bytes, str] | None = None,
 ) -> list[FilePin]:
     plans: list[tuple[gate.JsonObject, gate.JsonObject, gate.JsonObject | None,
                       list[gate.JsonObject], list[gate.JsonObject], list[gate.JsonObject]]] = []
@@ -1820,7 +1821,10 @@ def _preflight_planned_transport(
             capture = gate._object(row["capture"], "capture")
             links = gate._objects(row["link_captures"], "link captures")
             provenance = _condition_provenance(row, resumed_bundle)
-        execution = gate.planned_execution_inputs(root, expected, binaries)
+        execution = gate.planned_execution_inputs(
+            root, expected, binaries,
+            controller_lock_sha=owner_lock[1] if owner_lock is not None else None,
+        )
         plans.append((expected, snapshot, capture, links, provenance, execution))
     return _planned_transport_refs(plans, condition_refs, bundles, transport_sources)
 
@@ -3476,7 +3480,8 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                               "originalArm": "candidate", "publishedSdk": False,
                               "parentHead": selected.source_head}
     owner_lock = (_fresh_owner_harness_lock(root)
-                  if fresh_reference is not None and fixed_epoch is None else None)
+                  if fixed_epoch is None and (fresh_reference is not None or reference_proof is not None)
+                  else None)
     _measurement_command(["just", "runtime-bundle-check"], cwd=root, role="preflight", log_directory=lifecycle)
     require_source_stable("source changed during runtime bundle check")
     if capacity_document is None or capacity_document_sha256 is None:
@@ -3783,7 +3788,7 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
     preflight_transport_refs = _preflight_planned_transport(
         root, all_measurement_rows, cast(gate.JsonObject, build_inputs.snapshot), arms, binary_refs,
         reference_contract, catalog_refs, condition_transport_refs,
-        transport_bundles, reference_sources, resumed_bundle,
+        transport_bundles, reference_sources, resumed_bundle, owner_lock,
     )
     if resumed_bundle is not None and resumed_receipt is not None and not resumed_attempts:
         if fixed_epoch is None:
@@ -3910,7 +3915,10 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
             cast(gate.JsonObject, row["capture"]) if row["catalog"] else None,
             cast(list[gate.JsonObject], row["link_captures"]) if row["catalog"] else [],
             provenance,
-            gate.planned_execution_inputs(root, cast(gate.JsonObject, expected), binary_refs),
+            gate.planned_execution_inputs(
+                root, cast(gate.JsonObject, expected), binary_refs,
+                controller_lock_sha=owner_lock[1] if owner_lock is not None else None,
+            ),
         ))
     _validate_planned_inputs(cast(gate.JsonObject, before_context), planned_inputs)
     planned_transport_refs = _planned_transport_refs(

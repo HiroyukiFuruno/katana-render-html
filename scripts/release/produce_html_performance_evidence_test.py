@@ -499,6 +499,36 @@ class CatalogProducerOperationTest(unittest.TestCase):
                     )
             command.assert_not_called()
 
+    def test_retained_reference_admits_current_owner_lock_before_measurement(self) -> None:
+        initial: gate.JsonObject = {"head": "a" * 40, "files": [], "inventoryDigest": "b" * 64}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            wrapper = root / "reference-parent-wrapper.json"
+            wrapper.write_text("{}")
+            wrapper_sha = gate.sha256(wrapper)
+            proof = Mock(frozen_binary_path=root / "retained-worker", binary_sha256="c" * 64)
+            pin = {"path": str(wrapper), "sha256": wrapper_sha}
+            with (
+                patch.object(platform, "system", return_value="Darwin"),
+                patch.object(platform, "machine", return_value="arm64"),
+                patch.object(load_validation, "require_html_owner_cpu_observer_sources"),
+                patch.object(producer, "_make_git_query", return_value=lambda *_args: ""),
+                patch.object(producer, "source", return_value=initial),
+                patch.object(producer, "load_catalog_conditions", return_value=(None, None, None, None)),
+                patch.object(producer, "load_reference_parent", return_value=(proof, {}, pin, [])),
+                patch.object(producer, "_validate_planned_executable"),
+                patch.object(producer, "_fresh_owner_harness_lock",
+                             side_effect=ValueError("reached owner lock admission")) as admit,
+                patch.object(producer, "_measurement_command") as measurement,
+            ):
+                with self.assertRaisesRegex(ValueError, "reached owner lock admission"):
+                    producer.produce(
+                        root, root / "tmp/evidence", catalog_manifest_path=root / "catalog.json",
+                        reference_parent_wrapper=wrapper, reference_parent_wrapper_sha256=wrapper_sha,
+                    )
+                admit.assert_called_once_with(root)
+                measurement.assert_not_called()
+
     def test_reference_parent_arm_keeps_original_source_role_and_snapshot(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
@@ -3080,6 +3110,14 @@ class PlannedConditionTransportTest(unittest.TestCase):
             refs = producer._preflight_planned_transport(self.root, [self.row], snapshot, arms, binaries,
                                                         None, {}, condition_refs, [], {}, None)
             self.assertIn({"path": str(lock), "sha256": gate.sha256(lock)}, refs)
+        owner_lock = (lock.read_bytes(), gate.sha256(lock))
+        with patch.object(gate, "LOCK_SHA", "0" * 64):
+            refs = producer._preflight_planned_transport(
+                self.root, [self.row], snapshot, arms, binaries,
+                None, {}, condition_refs, [], {}, None, owner_lock,
+            )
+            self.assertIn({"path": str(lock), "sha256": owner_lock[1]}, refs)
+        with patch.object(gate, "LOCK_SHA", gate.sha256(lock)):
             lock.write_text("changed")
             with self.assertRaisesRegex(ValueError, "SHA256 differs"):
                 producer._preflight_planned_transport(self.root, [self.row], snapshot, arms, binaries,
