@@ -459,7 +459,7 @@ function rawCaptureFixture(): {
     `${JSON.stringify({
       reason: "compiler-artifact",
       executable: binaryPath,
-      target: { name: "katana_render_runtime", kind: ["lib"] },
+      target: { name: "katana_render_html", kind: ["lib"] },
       profile: { test: true },
     })}\n`,
   );
