@@ -117,10 +117,30 @@ def main() -> int:
         type=Path,
         help="write a fresh binding for the exact producer interaction report",
     )
+    parser.add_argument(
+        "--binding-directory",
+        type=Path,
+        help="canonical directory for the performance binding (with --catalog-root)",
+    )
+    parser.add_argument(
+        "--catalog-root",
+        type=Path,
+        help="canonical catalog root for a non-default interaction report",
+    )
     args = parser.parse_args()
+    custom_binding = args.binding_directory is not None or args.catalog_root is not None
+    if custom_binding and args.interaction_report is None:
+        parser.error("--binding-directory and --catalog-root require --interaction-report")
+    if (args.binding_directory is None) != (args.catalog_root is None):
+        parser.error("--binding-directory and --catalog-root must be provided together")
     try:
         message = (
-            write_html_performance_binding(args.root, args.interaction_report)
+            write_html_performance_binding(
+                args.root,
+                args.interaction_report,
+                directory=args.binding_directory,
+                catalog_root=args.catalog_root,
+            )
             if args.interaction_report is not None
             else initialize(args.root, repository_reference=args.repository_reference)
         )

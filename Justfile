@@ -124,6 +124,38 @@ html-performance-evidence-produce catalog_manifest max_conditions='' condition_i
 html-performance-nonregression-check:
     {{HTML_PERFORMANCE_SCIPY_ENV}} python3 scripts/release/run_html_performance.py --bootstrap {{HTML_PERFORMANCE_REPLAY_ARGS}}verify --require-current-memory-policy
 
+# 既存の操作証跡と容量保護から、描画比較で使う候補CLIのビルド証跡を作る。
+html-native-frame-build-proof run_id:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    repo={{quote(REPO_ROOT)}}
+    run_id={{quote(run_id)}}
+    if [[ ! "$run_id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+      printf '%s\n' 'The frame proof requires a new run ID.' >&2
+      exit 2
+    fi
+    if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
+      printf '%s\n' 'The frame proof requires macOS Apple Silicon.' >&2
+      exit 2
+    fi
+    just html-performance-lock-pin-check >&2
+    just capacity-admission >&2
+    stage="$repo/tmp/html-performance-stage90"
+    mkdir -p "$stage"
+    [[ ! -L "$stage" && "$(cd -- "$stage" && pwd -P)" == "$stage" ]]
+    run="$stage/$run_id"
+    mkdir -m 700 "$run"
+    report="$run/interaction/krr.json"
+    HTML_INTERACTION_REPORT="$report" HTML_INTERACTION_OUTPUT="$run/interaction/chrome" \
+      just html-interaction-check >&2
+    binding_directory="$run/capacity"
+    binding_sha="$(python3 -B scripts/build/initialize_ci_capacity_state.py --root "$repo" \
+      --interaction-report "$report" --binding-directory "$binding_directory" --catalog-root "$run")"
+    {{HTML_PERFORMANCE_SCIPY_ENV}} python3 scripts/release/run_html_performance.py \
+      --bootstrap {{HTML_PERFORMANCE_REPLAY_ARGS}}produce --repo "$repo" --candidate-build-only \
+      --capacity-binding "$binding_directory/binding.json" --capacity-binding-sha256 "$binding_sha" \
+      --output "$run/native-frame-proof"
+
 # 同一SHAの完了した実測CIからimmutableな生計測証跡を取得する。
 html-performance-evidence-acquire:
     {{HTML_PERFORMANCE_SCIPY_ENV}} python3 scripts/release/run_html_performance.py --bootstrap verify --acquire
