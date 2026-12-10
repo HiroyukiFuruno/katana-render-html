@@ -29,7 +29,6 @@ from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 import html_performance_reference as reference_domain
 import html_performance_owner_lock
-from html_performance_harness_dependency_closure import verify_harness_closure
 from html_performance_paired_stats import evaluate_paired_regression
 
 JsonObject = dict[str, object]
@@ -1741,18 +1740,10 @@ def _historical_reference_source(root: Path, before: JsonObject, selection: obje
     require(len(tracked) == len(set(tracked)) and set(tracked) == set(committed)
             and before.get("untrackedPaths") == [] and before.get("missingTrackedPaths") == []
             and saved == committed, "reference committed source differs")
-    current = committed_records(root, git_query=git_query)
     lock_path = HARNESS_ROOT + "Cargo.lock"
-    from html_performance_harness_equivalence import verify_harness_sources
-    def read_harness_blob(revision: str, path: str) -> bytes:
-        value = _git_output(root, ("show", revision + ":" + path), git_query=git_query)
-        if not isinstance(value, bytes):
-            raise ValueError("harness Git blob is not binary")
-        return value
-    verify_harness_sources(committed, current, head, read_harness_blob)
+    from html_performance_source_materialization import verify_historical_harness
     old_lock = git(root, "show", head + ":" + lock_path, git_query=git_query).encode("utf8")
-    verify_harness_closure(old_lock, (root / lock_path).read_bytes(),
-                           selection.build_pins["lockSha256"])
+    verify_historical_harness(root, selection, committed, old_lock, git_query=git_query)
     return saved
 
 

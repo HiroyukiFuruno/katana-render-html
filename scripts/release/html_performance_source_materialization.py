@@ -141,16 +141,12 @@ def verify_transported_source_proof(root: Path, selected: reference.ActiveRefere
         return gate.git(path, *args, git_query=git_query)
     gate.require(reference.active_reference_at_commit(root, head, query) == selected,
                  "transported historical source is not the active reference")
-    anchor = _reference_source_anchor(root, selected.source_head, git_query)
     records = gate.committed_records(root, selected.source_head, git_query=git_query)
     gate.require(proof.get("sourceRecords") == _tree_records(root, selected.source_head, records, git_query),
                  "transported historical source records differ")
-    current = gate.committed_records(root, git_query=git_query)
     lock = gate.HARNESS_ROOT + "Cargo.lock"
-    _verify_harness(root, selected.source_head, records, current, git_query, anchor=anchor)
     old_lock = gate.git(root, "show", selected.source_head + ":" + lock, git_query=git_query).encode("utf8")
-    verify_closure = verify_harness_closure if anchor == "HEAD" else verify_split_harness_closure
-    verify_closure(old_lock, (root / lock).read_bytes(), selected.build_pins["lockSha256"])
+    verify_historical_harness(root, selected, records, old_lock, git_query=git_query)
     return records
 
 
@@ -220,6 +216,17 @@ def _preflight_harness(root: Path, old_head: str, old_rows: list[tuple[str, str,
         return {name: value for (name, _), value in zip(selected, values, strict=True)}
     _verify_harness(root, old_head, records(old_rows), records(_tree(root, "HEAD", git_query)),
                     git_query, anchor=anchor)
+
+
+def verify_historical_harness(root: Path, selected: reference.ActiveReference, historical: gate.SourceRecords,
+                              old_lock: bytes, *, git_query: gate.GitQuery | None = None) -> None:
+    """Apply the same historical source and closure checks at every evidence entry point."""
+    anchor = _reference_source_anchor(root, selected.source_head, git_query)
+    controller = gate.committed_records(root, git_query=git_query)
+    _verify_harness(root, selected.source_head, historical, controller, git_query, anchor=anchor)
+    current_lock = (root / gate.HARNESS_ROOT / "Cargo.lock").read_bytes()
+    verify_closure = verify_harness_closure if anchor == "HEAD" else verify_split_harness_closure
+    verify_closure(old_lock, current_lock, selected.build_pins["lockSha256"])
 
 
 def materialize(root: Path, destination: Path, revision: str, *,
@@ -312,15 +319,10 @@ def verify_selected_source(root: Path, destination: Path, selected: reference.Ac
         return gate.git(path, *args, git_query=git_query)
     gate.require(reference.active_reference_at_commit(root, head, query) == selected,
                  "historical source is not the active reference")
-    anchor = _reference_source_anchor(root, selected.source_head, git_query)
     gate.require(destination.is_absolute() and destination.parent.resolve() == destination.parent
                  and destination.is_relative_to(root / "tmp") and destination != root / "tmp",
                  "historical source root is outside controller temporary directory")
     historical = verify_materialized(root, destination, selected.source_head, git_query=git_query)
-    controller = gate.committed_records(root, git_query=git_query)
     lock = gate.HARNESS_ROOT + "Cargo.lock"
-    _verify_harness(root, selected.source_head, historical, controller, git_query, anchor=anchor)
-    verify_closure = verify_harness_closure if anchor == "HEAD" else verify_split_harness_closure
-    verify_closure((destination / lock).read_bytes(), (root / lock).read_bytes(),
-                   selected.build_pins["lockSha256"])
+    verify_historical_harness(root, selected, historical, (destination / lock).read_bytes(), git_query=git_query)
     return historical
