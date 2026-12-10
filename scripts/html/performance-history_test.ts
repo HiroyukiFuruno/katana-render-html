@@ -149,6 +149,13 @@ function addV6Record(history: PerformanceHistory): PerformanceHistoryRecord {
   return record;
 }
 
+function addV7Record(history: PerformanceHistory): PerformanceHistoryRecord {
+  const record = addV4Record(history);
+  record.id = "html-memory-v7-record";
+  record.memoryPolicy = { ...validMemoryPolicyV4(record), version: "html-memory-v7" };
+  return record;
+}
+
 function runHistoryCli(args: string[]): ReturnType<typeof Bun.spawnSync> {
   return Bun.spawnSync(["bun", path.join(import.meta.dir, "performance-history-cli.ts"), ...args], {
     cwd: root,
@@ -318,6 +325,13 @@ test("accepts v6 evidence and rejects incomplete condition coverage", () => {
   const record = addV6Record(history);
   expect(parsePerformanceHistory(history).records.at(-1)).toEqual(record);
   expectInvalidMemoryPolicyChanges(addV6Record);
+});
+
+test("accepts v7 evidence and rejects incomplete condition coverage", () => {
+  const history = fixture();
+  const record = addV7Record(history);
+  expect(parsePerformanceHistory(history).records.at(-1)).toEqual(record);
+  expectInvalidMemoryPolicyChanges(addV7Record);
 });
 
 test("rejects a reference that does not meet its recorded acceptance", () => {

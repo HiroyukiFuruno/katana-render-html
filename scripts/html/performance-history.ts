@@ -37,12 +37,16 @@ const memoryPolicyV5 = memoryPolicyV2.extend({
 const memoryPolicyV6 = memoryPolicyV2.extend({
   version: z.literal("html-memory-v6"),
 });
+const memoryPolicyV7 = memoryPolicyV2.extend({
+  version: z.literal("html-memory-v7"),
+});
 const memoryPolicy = z.discriminatedUnion("version", [
   memoryPolicyV2,
   memoryPolicyV3,
   memoryPolicyV4,
   memoryPolicyV5,
   memoryPolicyV6,
+  memoryPolicyV7,
 ]);
 const seconds = z.number().finite().nonnegative();
 const phase = z
