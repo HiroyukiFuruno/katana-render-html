@@ -13,7 +13,20 @@ with native_coverage_import_path() as coverage_release:
     import native_coverage_reuse as native_reuse
     require_native_coverage_module(coverage_release, native_reuse)
 
-WORKFLOW = ".github/workflows/test-and-build.yml"
+OWNER_REPOSITORY = "HiroyukiFuruno/katana-render-html"
+OWNER_WORKFLOW = ".github/workflows/html-native.yml"
+HISTORICAL_REPOSITORY = "HiroyukiFuruno/katana-render-runtime"
+HISTORICAL_WORKFLOW = ".github/workflows/test-and-build.yml"
+# Retained for historical callers; operational paths are selected by repository.
+WORKFLOW = HISTORICAL_WORKFLOW
+
+
+def _workflow_for_repository(repository: str) -> str:
+    if repository == OWNER_REPOSITORY:
+        return OWNER_WORKFLOW
+    if repository == HISTORICAL_REPOSITORY:
+        return HISTORICAL_WORKFLOW
+    raise ValueError("attestation repository is not an approved HTML source")
 
 
 def _github_json(root: Path, api_path: str) -> JsonObject:
@@ -44,10 +57,11 @@ def _attested_commit_matches_run(root: Path, repository: str, run: JsonObject,
 
 
 def _require_reviewed_workflow_blob(root: Path, repository: str, revision: str, checkout_head: str) -> None:
+    workflow = _workflow_for_repository(repository)
     require(re.fullmatch(r"[0-9a-f]{40}", revision) is not None, "attested workflow SHA differs")
-    expected = git(root, "rev-parse", f"{checkout_head}:{WORKFLOW}").strip()
-    item = _github_json(root, f"repos/{repository}/contents/{WORKFLOW}?ref={revision}")
-    require(item.get("type") == "file" and item.get("path") == WORKFLOW and item.get("sha") == expected,
+    expected = git(root, "rev-parse", f"{checkout_head}:{workflow}").strip()
+    item = _github_json(root, f"repos/{repository}/contents/{workflow}?ref={revision}")
+    require(item.get("type") == "file" and item.get("path") == workflow and item.get("sha") == expected,
             "attested workflow differs from reviewed source")
 
 
@@ -55,13 +69,14 @@ def verify_remote_attestation(archive: Path, root: Path, repository: str, run: J
                               subject_name: str, checkout_head: str) -> None:
     require(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is not None,
             "attestation repository differs")
+    workflow = _workflow_for_repository(repository)
     run_id = _integer(run.get("id"), "attested run id")
     attempt = _integer(run.get("run_attempt"), "attested run attempt")
     require(run_id > 0 and attempt > 0 and re.fullmatch(r"[0-9a-f]{40}", checkout_head) is not None,
             "attested workflow identity differs")
     checksum = sha256(archive)
     command = ["gh", "attestation", "verify", str(archive), "--repo", repository,
-               "--signer-workflow", f"{repository}/{WORKFLOW}", "--deny-self-hosted-runners", "--format", "json"]
+               "--signer-workflow", f"{repository}/{workflow}", "--deny-self-hosted-runners", "--format", "json"]
     try:
         completed = subprocess.run(command, cwd=root, text=True, capture_output=True, check=False, timeout=120)
     except subprocess.TimeoutExpired as error:
@@ -82,7 +97,7 @@ def verify_remote_attestation(archive: Path, root: Path, repository: str, run: J
         require(all(re.fullmatch(r"[0-9a-f]{40}", value) is not None
                     for value in (source_sha, signer_sha, config_sha)), "attested commit SHA differs")
         source_ref = _attested_commit_matches_run(root, repository, run, checkout_head, source_sha)
-        workflow_prefix = f"https://github.com/{repository}/{WORKFLOW}@"
+        workflow_prefix = f"https://github.com/{repository}/{workflow}@"
         allowed_refs = {source_ref}
         branch = run.get("head_branch")
         if isinstance(branch, str) and re.fullmatch(r"[A-Za-z0-9._/-]+", branch) is not None:
