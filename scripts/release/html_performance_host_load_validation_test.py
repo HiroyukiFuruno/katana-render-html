@@ -229,6 +229,22 @@ class CurrentHostLoadPreflightTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unreviewed"):
             host._method(records)
 
+    def test_previous_html_owner_producer_is_only_admitted_for_retained_evidence(self) -> None:
+        previous = "3463a0f846d5d7b1c29e6287f91743df2ae326e6afc3f8fa4e20d113d97f732c"
+        records = {
+            host.PRODUCER: (previous, 1),
+            host.ADAPTER: (host.CPU_ADAPTER_SHA256, 1),
+            host.FREEZE_HELPER: (host.HTML_OWNER_FREEZE_ADAPTER_SHA256, 1),
+            host.SHARED_NATIVE_PROCESS: (host.SHARED_NATIVE_PROCESS_SHA256, 1),
+        }
+        self.assertIn(previous, host.HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256)
+        self.assertEqual(host._method(records), "cpu-busy")
+        with patch.object(host, "_observer_source_records", return_value=records):
+            with self.assertRaisesRegex(ValueError, "current HTML host-load producer"):
+                host.require_html_owner_cpu_observer_sources(Path.cwd())
+        with self.assertRaisesRegex(ValueError, "unreviewed"):
+            host._method({**records, host.SHARED_NATIVE_PROCESS: ("0" * 64, 1)})
+
     def test_historical_cpu_producer_requires_reviewed_adapter(self) -> None:
         historical = "b51d9b4db9459202da0828fcab217ca5760aa7deeb3ee55d2e01448c4df33fe5"
         records = {host.PRODUCER: (historical, 1), host.ADAPTER: (host.CPU_ADAPTER_SHA256, 1)}

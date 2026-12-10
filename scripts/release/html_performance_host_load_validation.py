@@ -60,8 +60,9 @@ PRODUCER = "scripts/release/produce_html_performance_evidence.py"
 ADAPTER = "scripts/release/html_performance_host_load.py"
 FREEZE_HELPER = "scripts/release/html_performance_frozen_binary.py"
 # 所有repoの現行producerは、共有排他と候補・履歴それぞれのlock照合を行う。
-HTML_OWNER_CPU_PRODUCER_SHA256 = "3463a0f846d5d7b1c29e6287f91743df2ae326e6afc3f8fa4e20d113d97f732c"
+HTML_OWNER_CPU_PRODUCER_SHA256 = "254cabe0edc48728872362bbf532e0249696aa74875c0edb559abf713251f52e"
 HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256 = frozenset({
+    "3463a0f846d5d7b1c29e6287f91743df2ae326e6afc3f8fa4e20d113d97f732c",
     "9a6ac8d859754e509a8f248c40949ffbb4206d65b73efc291c0547f4a41bb3d0",
     "00cfd54eebf4abd126bf2ea71edb960bbd7798c7317ae90a367a013d834042e7",
 })
