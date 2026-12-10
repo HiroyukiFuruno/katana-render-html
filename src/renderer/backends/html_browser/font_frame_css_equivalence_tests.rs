@@ -1,22 +1,31 @@
+#[cfg(target_os = "macos")]
 use katana_render_support::test_support::probe_io::sha256;
 use katana_svg_engine::markdown::svg_rasterize::{FontRasterObservationScope, SvgRasterizeOps};
 #[path = "svg_rasterize_html_font_frame_diagnostic_tests.rs"]
 mod frame_diagnostic;
+#[cfg(target_os = "macos")]
 const VIEWPORT_WIDTH: u32 = 900;
+#[cfg(target_os = "macos")]
 const VIEWPORT_HEIGHT: u32 = 600;
+#[cfg(target_os = "macos")]
 const NORMAL_WEIGHT: u64 = 400;
+#[cfg(target_os = "macos")]
 const BOLD_WEIGHT: u64 = 700;
+#[cfg(target_os = "macos")]
 const FINAL_GLYPH_ORIGIN: &str = "file:///krr-final-glyph-audit.html";
 
+#[cfg(target_os = "macos")]
 const HTML: &str = r#"<!doctype html><html lang="ja"><head><style>
 body { font-family: system-ui, sans-serif; }
 h1 { font-size: 28px; font-weight: 700; }
 p { font-size: 18px; font-weight: 400; }
 strong { font-weight: 700; }
 </style></head><body><h1>日本語の見出し</h1><p>通常の本文と<strong>太字の本文</strong>を描画します。</p></body></html>"#;
+#[cfg(target_os = "macos")]
 const INLINE_CONTROL_HTML: &str = r#"<!doctype html><html lang="ja"><body style="font-family:system-ui,sans-serif"><h1 style="font-size:28px;font-weight:700">日本語の見出し</h1><p style="font-size:18px;font-weight:400">通常の本文と<strong style="font-weight:700">太字の本文</strong>を描画します。</p></body></html>"#;
 
 #[test]
+#[cfg(target_os = "macos")]
 fn actual_html_session_records_final_glyph_fonts() -> Result<(), String> {
     let (session, mut audit) =
         open_html_with_audit(HTML, FINAL_GLYPH_ORIGIN, VIEWPORT_WIDTH, VIEWPORT_HEIGHT)?;
@@ -41,6 +50,7 @@ fn actual_html_session_records_final_glyph_fonts() -> Result<(), String> {
 #[cfg(target_os = "macos")]
 #[path = "svg_rasterize_html_font_lazy_final_glyph_css_equivalence_macos_tests.rs"]
 mod macos_interface;
+#[cfg(target_os = "macos")]
 fn assert_frame_font_evidence(
     session: &crate::HtmlBrowserSession,
     audit: &serde_json::Value,
@@ -50,6 +60,7 @@ fn assert_frame_font_evidence(
     assert_weighted_span_records(audit)
 }
 
+#[cfg(target_os = "macos")]
 fn assert_equivalent_css_frames(audit: &serde_json::Value, family_matches: Option<bool>) {
     assert_eq!(
         family_matches,
@@ -62,6 +73,7 @@ fn assert_equivalent_css_frames(audit: &serde_json::Value, family_matches: Optio
     );
 }
 
+#[cfg(target_os = "macos")]
 fn assert_weighted_span_records(audit: &serde_json::Value) -> Result<(), String> {
     let trees = audit["finalGlyphTrees"]
         .as_array()
@@ -78,6 +90,7 @@ fn assert_weighted_span_records(audit: &serde_json::Value) -> Result<(), String>
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
 fn final_span_has_weighted_glyph(
     trees: &[serde_json::Value],
     weight: u64,
@@ -102,6 +115,7 @@ fn final_span_has_weighted_glyph(
     })
 }
 
+#[cfg(target_os = "macos")]
 fn resolved_family_name(audit: &serde_json::Value, weight: u64) -> Result<String, String> {
     audit["htmlFontMarkups"]
         .as_array()
@@ -117,6 +131,7 @@ fn resolved_family_name(audit: &serde_json::Value, weight: u64) -> Result<String
         .ok_or_else(|| format!("no resolved HTML family for weight {weight}"))
 }
 
+#[cfg(target_os = "macos")]
 fn record_family_comparison(
     audit: &mut serde_json::Value,
     control_audit: &serde_json::Value,
@@ -134,6 +149,7 @@ fn record_family_comparison(
     complete.then_some(all_match)
 }
 
+#[cfg(target_os = "macos")]
 fn rgba_comparison(
     original: &crate::HtmlBrowserSession,
     control: &crate::HtmlBrowserSession,
@@ -149,6 +165,7 @@ fn rgba_comparison(
     })
 }
 
+#[cfg(target_os = "macos")]
 fn selector_family_for_weight(audit: &serde_json::Value, weight: u64) -> Option<serde_json::Value> {
     audit["selectorEvents"]
         .as_array()?
@@ -176,6 +193,7 @@ fn open_html_with_audit(
     Ok((session.map_err(|error| error.to_string())?, audit))
 }
 
+#[cfg(target_os = "macos")]
 fn assert_html_frame(session: &crate::HtmlBrowserSession) -> Result<(), String> {
     let frame = session
         .latest_frame()
