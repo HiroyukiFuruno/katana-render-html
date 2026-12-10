@@ -50,6 +50,10 @@ jobs:
         with:
           tool: cargo-nextest@0.9.148,cargo-llvm-cov@0.9.4
       - name: Run HTML owner native coverage
+        id: coverage-report
         run: python3 node_modules/katana-render-validation/scripts/release/native_nextest_root_coverage.py --repo "$GITHUB_WORKSPACE" --owner html
       - name: Validate HTML native coverage receipt
         run: python3 node_modules/katana-render-validation/scripts/release/native_coverage_result_cli.py --repo "$GITHUB_WORKSPACE" --owner html local-validate --producer root
+      - name: Show uncovered Rust source lines
+        if: failure() && steps.coverage-report.outcome == 'success'
+        run: cargo llvm-cov report --workspace --profile krr-coverage --locked --show-missing-lines --ignore-filename-regex '^$'

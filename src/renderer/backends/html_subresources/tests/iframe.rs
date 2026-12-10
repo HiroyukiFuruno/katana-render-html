@@ -1,4 +1,6 @@
-use super::support::{LocalFixture, TestResult, assert_frame_contains, to_string, viewport};
+use super::support::{
+    LocalFixture, TestResult, assert_frame_contains, to_string, viewport, warning_count,
+};
 use crate::renderer::backends::html_browser::HTML_BROWSER_MAX_SOURCE_BYTES;
 use crate::renderer::backends::html_document::HtmlDocument;
 use crate::renderer::backends::html_runtime::StaticHtmlRuntime;
@@ -331,6 +333,20 @@ fn invalid_iframe_reference_is_reported_without_runtime_failure() -> TestResult 
 
     assert!(rendered.contains("data-krr-frame-error"));
     assert!(rendered.contains("resource URL is invalid"));
+    Ok(())
+}
+
+#[test]
+fn iframe_load_failure_emits_a_warning_and_keeps_running() -> TestResult {
+    let fixture = LocalFixture::new()?;
+    let source = fixture.source("<iframe src='http://['></iframe>")?;
+
+    let warnings = warning_count(|| {
+        let rendered = load_rendered(&source).expect("invalid iframe should render a diagnostic");
+        assert!(rendered.contains("data-krr-frame-error"));
+    });
+
+    assert!(warnings >= 1);
     Ok(())
 }
 
