@@ -95,6 +95,8 @@ jobs:
           ln -s ../squashfs-root/AppRun bin/magick
           echo "$IMAGEMAGICK_DIR/bin" >> "$GITHUB_PATH"
           bin/magick -version
+      - name: Fetch locked Rust dependencies before validation
+        run: cargo fetch --locked
       - name: Verify HTML validation scripts
         run: just html-validation-script-tests
       - name: Initialize fixed capacity reference

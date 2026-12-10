@@ -134,17 +134,20 @@ class ObserverWorkflowTest(unittest.TestCase):
         self.assertNotIn("actions/setup-python@", job)
         steps = workflow_steps(job)
         by_name = {step.get("name"): step for step in steps}
+        dependencies = by_name["Fetch locked Rust dependencies before validation"]
         scripts = by_name["Verify HTML validation scripts"]
         probe = by_name["Verify the final table comparison before the catalog"]
         fidelity = by_name["Compare HTML against Chrome for the authorized release phase"]
         interactions = by_name["Compare HTML interactions against Chrome"]
+        self.assertEqual(dependencies["run"], "cargo fetch --locked")
         self.assertEqual(scripts["run"], "just html-validation-script-tests")
         self.assertEqual(fidelity["run"], "just html-release-fidelity-check")
         self.assertEqual(interactions["run"], "just html-interaction-check")
+        self.assertLess(steps.index(dependencies), steps.index(scripts))
         self.assertLess(steps.index(scripts), steps.index(probe))
         self.assertLess(steps.index(probe), steps.index(fidelity))
         self.assertLess(steps.index(fidelity), steps.index(interactions))
-        for step in (scripts, probe, fidelity, interactions):
+        for step in (dependencies, scripts, probe, fidelity, interactions):
             self.assertNotIn("continue-on-error", step)
         probe_text = job.split("      - name: Verify the final table comparison before the catalog\n", 1)[1].split(
             "\n      - name:", 1
