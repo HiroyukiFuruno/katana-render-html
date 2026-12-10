@@ -109,6 +109,17 @@ class ObserverWorkflowTest(unittest.TestCase):
         self.assertIn("id-token: write", job)
         self.assertIn("needs: [native, paired-performance]", workflow_job(workflow, "preflight"))
 
+    def test_release_preflight_acquires_before_formal_memory_verification(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/html-native.yml").read_text(encoding="utf8")
+        job = workflow_job(workflow, "preflight")
+        commands = [line.strip() for line in job.splitlines()
+                    if line.strip().startswith("python3 scripts/release/run_html_performance.py")]
+        self.assertEqual(commands, [
+            "python3 scripts/release/run_html_performance.py --bootstrap verify --acquire-current-producer",
+            "python3 scripts/release/run_html_performance.py --bootstrap verify --require-current-memory-policy",
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

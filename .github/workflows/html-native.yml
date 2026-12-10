@@ -296,6 +296,6 @@ jobs:
           version="${RELEASE_BRANCH#release/}"
           mode="$(bash scripts/release/html-performance-publication-mode.sh "$version")"
           if [[ "$mode" == required ]]; then
-            python3 scripts/release/run_html_performance.py --bootstrap verify \
-              --acquire-current-producer --require-current-memory-policy
+            python3 scripts/release/run_html_performance.py --bootstrap verify --acquire-current-producer
+            python3 scripts/release/run_html_performance.py --bootstrap verify --require-current-memory-policy
           fi
