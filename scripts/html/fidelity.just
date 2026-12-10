@@ -57,8 +57,7 @@ html-fidelity-check-owned run_root='':
       status=0; \
       just browser-contract-test || status=1; \
       bun test --path-ignore-patterns 'tmp/**' ./scripts/html/visual-state-fidelity_test.ts || status=1; \
-      suite_args=(--min-score 99); if [[ -n "$root" ]]; then suite_args+=(--output "$base"); fi; \
-      bun scripts/html/fidelity-suite.ts --binary {{quote(HTML_PROBE_BIN)}} --toc-build-report "$base/toc-test-build.jsonl" "${suite_args[@]}" || status=1; \
+      bun scripts/html/fidelity-suite.ts --binary {{quote(HTML_PROBE_BIN)}} --toc-build-report "$base/toc-test-build.jsonl" --min-score 99 --output "$base" || status=1; \
       if [[ "$status" -eq 0 ]]; then just html-dynamic-fidelity-check "$root" || status=1; fi; \
       if [[ "$status" -eq 0 ]]; then just html-input-state-fidelity-check "$root" || status=1; fi; \
       args=(reports-final); if [[ -n "$root" ]]; then args+=(--run-root "$root"); fi; \

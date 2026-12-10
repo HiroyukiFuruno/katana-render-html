@@ -150,6 +150,12 @@ class ObserverWorkflowTest(unittest.TestCase):
         )[0]
         self.assertIn("tests/fixtures/html/aspects/table.html --viewport 620x900", probe_text)
         self.assertIn("--phase final --min-score 99", probe_text)
+        recipes = (root / "scripts/html/fidelity.just").read_text(encoding="utf8")
+        final = recipes.split("html-fidelity-check-owned run_root='':\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn('base="${root:-tmp/html-fidelity}"', final)
+        self.assertIn('--min-score 99 --output "$base"', final)
+        self.assertIn("\n            tmp/html-fidelity\n", job)
+        self.assertIn("!tmp/html-fidelity/**/toc-test-build.jsonl", job)
         evidence = by_name["Upload HTML interaction evidence"]
         self.assertLess(steps.index(interactions), steps.index(evidence))
         self.assertEqual(

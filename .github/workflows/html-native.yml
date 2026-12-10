@@ -134,13 +134,9 @@ jobs:
           name: html-chrome-fidelity
           path: |
             ${{ steps.visual-probe.outputs.directory }}
-            tmp/html-chrome-fidelity-suite
-            tmp/html-fidelity/interim
-            tmp/html-fidelity/input-state-interim
-            tmp/html-fidelity/dynamic-interim
-            tmp/html-fidelity/release95
-            tmp/html-fidelity/input-state-release95
-            tmp/html-fidelity/dynamic-release95
+            tmp/html-fidelity
+            !tmp/html-fidelity/**/test-build.jsonl
+            !tmp/html-fidelity/**/toc-test-build.jsonl
           if-no-files-found: error
 
       - name: Upload HTML interaction evidence
