@@ -170,7 +170,7 @@ jobs:
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository))
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 360
     permissions:
       actions: read
@@ -301,13 +301,47 @@ jobs:
               --name krr-font-observer-v0.4.24-92102a2d --dir "$observer_work/staged"
             mv "$observer_work/staged/font-observer-macos-arm64.tar.gz" "$archive"
           fi
+          executable_sha256=031c93c5e822ffd8d22121bb41ed139fb6fcc4e96f6aa1f43ea31ec36fb9242c
           python3 scripts/release/html_performance_observer_unpack.py \
             --archive "$archive" \
             --archive-sha256 92102a2dad3ef4c5f50e5581c7f12a2c7b4e291ee3c3a2804299690811e8a86f \
             --manifest-sha256 74594a04e993c89f969d6b02c42a84fe4a787d818a0bd339d7d96445380ba6dc \
-            --executable-sha256 031c93c5e822ffd8d22121bb41ed139fb6fcc4e96f6aa1f43ea31ec36fb9242c \
+            --executable-sha256 "$executable_sha256" \
             --output-dir "$observer_work/observer"
           echo "executable=$observer_work/observer/headless_shell" >> "$GITHUB_OUTPUT"
+          echo "sha256=$executable_sha256" >> "$GITHUB_OUTPUT"
+      - name: Verify catalog font evidence on the three previously rejected conditions
+        if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
+        env:
+          OBSERVER_EXECUTABLE: ${{ steps.font_observer.outputs.executable }}
+          OBSERVER_SHA256: ${{ steps.font_observer.outputs.sha256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          output_root="tmp/html-performance-stage90/${{ github.run_id }}-${{ github.run_attempt }}-font-check"
+          layout='layout/min-content/620x900@1'
+          navigation='navigation/top/620x900@1'
+          table='table/rich-cell/620x900@1'
+          log="$(mktemp "$RUNNER_TEMP/html-font-precheck.XXXXXXXX")"
+          trap 'rm -f -- "$log"' EXIT
+          just html-performance-catalog-captures "$output_root" '' '' \
+            "$OBSERVER_EXECUTABLE" "$OBSERVER_SHA256" true "$layout $navigation $table" > "$log"
+          python3 - "$log" "$layout" "$navigation" "$table" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          prefix = '{"schema":"krr-html84-stage90-rejection-diagnostics-v2"'
+          reports = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines() if line.startswith(prefix)]
+          if len(reports) != 1 or reports[0]["profile"] != "selected-conditions" or reports[0]["acceptance"] is not False:
+              raise SystemExit("missing selected-condition font diagnostics")
+          report = reports[0]
+          if report["testedConditionIds"] != sys.argv[2:]:
+              raise SystemExit("unexpected selected-condition set")
+          rejections = [{k: item[k] for k in ("conditionId", "category", "detail") if k in item} for item in report["conditions"]]
+          print(json.dumps({"testedConditions": report["testedConditionIds"], "rejections": rejections}))
+          if rejections:
+              raise SystemExit("selected font observations are incomplete")
+          PY
       - name: Capture all 84 HTML catalog conditions
         if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
         id: html84
@@ -318,7 +352,7 @@ jobs:
           manifest="$output_root/captures/catalog-stage90-captures.json"
           just html-performance-catalog-captures "$output_root" '' '' \
             "${{ steps.font_observer.outputs.executable }}" \
-            031c93c5e822ffd8d22121bb41ed139fb6fcc4e96f6aa1f43ea31ec36fb9242c true
+            "${{ steps.font_observer.outputs.sha256 }}" true
           echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
       - name: Verify all 84 HTML images and font identities
         if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'

@@ -74,9 +74,11 @@ class ObserverWorkflowTest(unittest.TestCase):
         by_name = {step.get("name"): step for step in steps}
         fallback = "steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'"
         observer = by_name["Download and verify font observer"]
+        precheck = by_name["Verify catalog font evidence on the three previously rejected conditions"]
         capture = by_name["Capture all 84 HTML catalog conditions"]
         imagemagick = by_name["Install ImageMagick for the macOS browser comparison"]
         self.assertEqual(observer.get("if"), fallback)
+        self.assertEqual(precheck.get("if"), fallback)
         self.assertEqual(capture.get("if"), fallback)
         self.assertEqual(imagemagick.get("if"), fallback)
         self.assertEqual(imagemagick["run"], "brew install imagemagick")
@@ -84,6 +86,9 @@ class ObserverWorkflowTest(unittest.TestCase):
         self.assertLess(steps.index(by_name["Set up Python 3.13"]), steps.index(observer))
         self.assertLess(steps.index(imagemagick), steps.index(by_name["Verify real interaction state"]))
         self.assertLess(steps.index(observer), steps.index(capture))
+        self.assertLess(steps.index(observer), steps.index(precheck))
+        self.assertLess(steps.index(precheck), steps.index(capture))
+        self.assertNotIn("continue-on-error", precheck)
         measure = by_name["Measure all 84 catalog conditions against baseline"]
         verify = by_name["Verify paired performance and RSS nonregression"]
         upload = by_name["Upload immutable paired evidence"]
@@ -107,7 +112,9 @@ class ObserverWorkflowTest(unittest.TestCase):
             "scripts/release/html_performance_observer_unpack.py",
             "--archive-sha256 92102a2dad3ef4c5f50e5581c7f12a2c7b4e291ee3c3a2804299690811e8a86f",
             "--manifest-sha256 74594a04e993c89f969d6b02c42a84fe4a787d818a0bd339d7d96445380ba6dc",
-            "--executable-sha256 031c93c5e822ffd8d22121bb41ed139fb6fcc4e96f6aa1f43ea31ec36fb9242c",
+            "executable_sha256=031c93c5e822ffd8d22121bb41ed139fb6fcc4e96f6aa1f43ea31ec36fb9242c",
+            '--executable-sha256 "$executable_sha256"',
+            'echo "sha256=$executable_sha256" >> "$GITHUB_OUTPUT"',
             '--output-dir "$observer_work/observer"',
         ):
             self.assertIn(required, observer_text)
@@ -117,8 +124,14 @@ class ObserverWorkflowTest(unittest.TestCase):
         )
         self.assertIn('just html-performance-catalog-captures "$output_root" \'\' \'\'', capture_text)
         self.assertIn('${{ steps.font_observer.outputs.executable }}', capture_text)
-        self.assertIn("031c93c5e822ffd8d22121bb41ed139fb6fcc4e96f6aa1f43ea31ec36fb9242c true", capture_text)
-        self.assertIn("runs-on: macos-15", job)
+        self.assertIn('"${{ steps.font_observer.outputs.sha256 }}" true', capture_text)
+        precheck_text = job.split("      - name: Verify catalog font evidence on the three previously rejected conditions\n", 1)[1].split(
+            "\n      - name:", 1
+        )[0]
+        self.assertIn('"$OBSERVER_EXECUTABLE" "$OBSERVER_SHA256" true "$layout $navigation $table"', precheck_text)
+        self.assertIn('if report["testedConditionIds"] != sys.argv[2:]:', precheck_text)
+        self.assertIn('if rejections:', precheck_text)
+        self.assertIn("runs-on: macos-26", job)
         self.assertIn("needs: native", job)
         self.assertIn("actions: read", job)
         self.assertIn("contents: read", job)
