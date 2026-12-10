@@ -3813,10 +3813,13 @@ class PerformanceEvidenceTest(unittest.TestCase):
             lambda report: modify_measurement(report, phase, metric, value),
         )
 
-    def test_current_harness_lock_matches_explicit_pin(self) -> None:
-        fixture_lock = Path(__file__).resolve().parents[1] / "html/performance-harness/Cargo.lock"
-        self.assertEqual(gate.sha256(fixture_lock), gate.LOCK_SHA)
-        host_load_validation.require_html_owner_cpu_observer_sources(Path(__file__).resolve().parents[2])
+    def test_current_harness_lock_matches_the_bound_owner_lock(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        current_lock = root / gate.HARNESS_ROOT / "Cargo.lock"
+        owner_lock, owner_sha = gate.html_performance_owner_lock.admit_owner_harness_lock(root)
+        self.assertEqual(current_lock.read_bytes(), owner_lock)
+        self.assertEqual(gate.sha256(current_lock), owner_sha)
+        host_load_validation.require_html_owner_cpu_observer_sources(root)
 
     def test_formal_verification_rejects_real_git_replace_refs(self) -> None:
         gate._verify_legacy_diagnostic(self.bundle, self.root)

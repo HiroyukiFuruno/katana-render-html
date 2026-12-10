@@ -42,11 +42,11 @@ name = "html_consumer"
 path = "tests/html_consumer.rs"
 
 [dependencies]
-katana-diagram-bridge = { git = "https://github.com/HiroyukiFuruno/katana-diagram-bridge.git", rev = "91ed387c850dbb7a25b14f4ca8a917a31f8e0a65" }
-katana-js-runtime = { git = "https://github.com/HiroyukiFuruno/katana-js-runtime.git", rev = "8f9624707b08328d0754eb8460acdcd0fd47b617" }
-katana-render-contract = { git = "https://github.com/HiroyukiFuruno/katana-render-contract.git", rev = "b2b18c2090f3b1c7e84df46fecc5a1bc0926ce2c" }
-katana-render-support = { git = "https://github.com/HiroyukiFuruno/katana-render-support.git", rev = "c9f13dbc11be213bb6b411161720f46028ff8468" }
-katana-svg-engine = { git = "https://github.com/HiroyukiFuruno/katana-svg-engine.git", rev = "ab6002d8b2a7b3a93eb7a8ea2f1693bd9863cf15" }
+katana-diagram-bridge = "=0.1.0"
+katana-js-runtime = "=0.1.0"
+katana-render-contract = "=0.1.0"
+katana-render-support = "=0.1.0"
+katana-svg-engine = "=0.4.26"
 base64 = "0.23"
 cssparser = "0.38"
 cssparser-color = "0.6.0"
@@ -83,13 +83,13 @@ nix = { version = "0.32.0", default-features = false, features = ["fs", "mount",
 skia-safe = { version = "=0.158.0", default-features = false, features = ["binary-cache", "pdf"] }
 
 [dev-dependencies]
-katana-render-support = { git = "https://github.com/HiroyukiFuruno/katana-render-support.git", rev = "c9f13dbc11be213bb6b411161720f46028ff8468", features = ["test-support"] }
-katana-js-runtime = { git = "https://github.com/HiroyukiFuruno/katana-js-runtime.git", rev = "8f9624707b08328d0754eb8460acdcd0fd47b617", features = ["test-support"] }
-katana-diagram-bridge = { git = "https://github.com/HiroyukiFuruno/katana-diagram-bridge.git", rev = "91ed387c850dbb7a25b14f4ca8a917a31f8e0a65", features = ["test-support"] }
+katana-render-support = { version = "=0.1.0", features = ["test-support"] }
+katana-js-runtime = { version = "=0.1.0", features = ["test-support"] }
+katana-diagram-bridge = { version = "=0.1.0", features = ["test-support"] }
 roxmltree = "0.21.2"
 rstest = { version = "0.29.1", default-features = false }
 rustybuzz = "0.20.1"
-katana-svg-engine = { git = "https://github.com/HiroyukiFuruno/katana-svg-engine.git", rev = "ab6002d8b2a7b3a93eb7a8ea2f1693bd9863cf15", features = ["test-support"] }
+katana-svg-engine = { version = "=0.4.26", features = ["test-support"] }
 tempfile = "=3.27.0"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

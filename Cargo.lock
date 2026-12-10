@@ -964,7 +964,8 @@ dependencies = [
 [[package]]
 name = "katana-diagram-bridge"
 version = "0.1.0"
-source = "git+https://github.com/HiroyukiFuruno/katana-diagram-bridge.git?rev=91ed387c850dbb7a25b14f4ca8a917a31f8e0a65#91ed387c850dbb7a25b14f4ca8a917a31f8e0a65"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "145968e908f7965f1c77f90482849932e3bc8ed85cbb1b583820eeff2af2cf28"
 dependencies = [
  "cssparser",
  "cssparser-color",
@@ -980,7 +981,8 @@ dependencies = [
 [[package]]
 name = "katana-js-runtime"
 version = "0.1.0"
-source = "git+https://github.com/HiroyukiFuruno/katana-js-runtime.git?rev=8f9624707b08328d0754eb8460acdcd0fd47b617#8f9624707b08328d0754eb8460acdcd0fd47b617"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee2b4ad1f14cd9df81baad220a10796928dfc0956d8b25f1a6163f7669a1b4fa"
 dependencies = [
  "fslock",
  "gzip-header",
@@ -995,7 +997,8 @@ dependencies = [
 [[package]]
 name = "katana-render-contract"
 version = "0.1.0"
-source = "git+https://github.com/HiroyukiFuruno/katana-render-contract.git?rev=b2b18c2090f3b1c7e84df46fecc5a1bc0926ce2c#b2b18c2090f3b1c7e84df46fecc5a1bc0926ce2c"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ad85f60c8374acfc1760262b9cd8f7780c7a23e8dd648e7bc7be23b809f24487"
 dependencies = [
  "serde",
  "serde_json",
@@ -1052,7 +1055,8 @@ dependencies = [
 [[package]]
 name = "katana-render-support"
 version = "0.1.0"
-source = "git+https://github.com/HiroyukiFuruno/katana-render-support.git?rev=c9f13dbc11be213bb6b411161720f46028ff8468#c9f13dbc11be213bb6b411161720f46028ff8468"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebd52545418157cb885ffcc76a3efe26d6143dbf8bd9d07afa6291941a58ff0f"
 dependencies = [
  "katana-render-contract",
  "moka",
@@ -1070,7 +1074,8 @@ dependencies = [
 [[package]]
 name = "katana-svg-engine"
 version = "0.4.26"
-source = "git+https://github.com/HiroyukiFuruno/katana-svg-engine.git?rev=ab6002d8b2a7b3a93eb7a8ea2f1693bd9863cf15#ab6002d8b2a7b3a93eb7a8ea2f1693bd9863cf15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05b8f2437c767edbc75d9ac9cc372095c7ad47ac27a5559370fbad9e29eab049"
 dependencies = [
  "base64 0.22.1",
  "bytemuck",
