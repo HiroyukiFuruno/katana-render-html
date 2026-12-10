@@ -9,7 +9,7 @@ from types import FunctionType, ModuleType
 
 OWNER_ROOT = Path(__file__).resolve(strict=True).parents[2]
 CAPACITY_SOURCE_SHA256 = {
-    "cargo_capacity_guard.py": "812ac24eec478a0c797819354f298f09b194a734c498237eed7099637a0011bf",
+    "cargo_capacity_guard.py": "79717faddc9bfa1817beeb789b2f76d0e586b8eb349300db52b98b83be891508",
     "cargo_capacity_guard_lock.py": "71b4c64e5ffbdcbc9693a4b701be0ef65975fdd07cb3c2b25113bf55877ff893",
     "cargo_capacity_guard_records.py": "e77a91e0ae6f62b8f202d289612d2ae50d482bfe15b941b03c4f5f3c0d92bc40",
     "cargo_capacity_guard_state.py": "161e0a472be33bc01e1e7bf488995fbd6280ef2df2bebc67ad854ce288834dcd",

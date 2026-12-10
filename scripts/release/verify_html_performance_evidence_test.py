@@ -37,6 +37,7 @@ import html_performance_host_load_validation as host_load_validation
 import html_performance_memory_evidence as memory_evidence
 import html_performance_reference as reference_domain
 import verify_html_performance_evidence as canonical_gate
+from html_performance_source_materialization import SPLIT_KRR_SOURCE
 
 if TYPE_CHECKING:
     from verify_html_performance_evidence import Bundle
@@ -1509,8 +1510,9 @@ class PerformanceEvidenceTest(unittest.TestCase):
         history.write_text("historical fixture\n")
         lock_path = self.root / gate.HARNESS_ROOT / "Cargo.lock"
         lock_path.parent.mkdir(parents=True)
-        fixture_lock = Path(__file__).resolve().parents[1] / "html/performance-harness/Cargo.lock"
-        lock_path.write_bytes(fixture_lock.read_bytes())
+        repository = Path(__file__).resolve().parents[2]
+        lock_path.write_bytes(subprocess.check_output(["git", "--no-replace-objects", "-C", str(repository),
+                                                     "show", f"{SPLIT_KRR_SOURCE}:{gate.HARNESS_ROOT}Cargo.lock"]))
         fixture_path = self.root / "tests/fixtures/html/interaction-fidelity.html"
         fixture_path.parent.mkdir(parents=True)
         fixture_path.write_text("<button>fixture</button>\n")
@@ -2009,7 +2011,12 @@ class PerformanceEvidenceTest(unittest.TestCase):
                          [{"liveCheckout": current}], git_query=None),
                          gate._v3_live_programs(self.root, fixed))
         for name in paths:
-            (self.root / name).write_bytes((repository / name).read_bytes())
+            if name == "scripts/drawio/candidate-svg-rasterize.ts":
+                content = subprocess.check_output(["git", "--no-replace-objects", "-C", str(repository),
+                                                   "show", f"{SPLIT_KRR_SOURCE}:{name}"])
+            else:
+                content = (repository / name).read_bytes()
+            (self.root / name).write_bytes(content)
         unreviewed_current = self._program_checkout(self.root, "current-lock unreviewed v2 format")
         with self.assertRaisesRegex(ValueError, "live measurement program differs"):
             gate._v3_program_source(self.root, {"programSource": fixed},
@@ -2124,6 +2131,7 @@ class PerformanceEvidenceTest(unittest.TestCase):
                  "scripts/release/verify_html_performance_evidence_test.py")
         historical_targets = {
             "scripts/release/html_performance_source_reuse.py": "7d8c4c0ed9bb6ea4fb0efe3f0ab232db40a9976c",
+            "scripts/release/html_performance_epoch_reuse.py": SPLIT_KRR_SOURCE,
             "scripts/release/html_performance_host_load_validation.py": "ea4f8e2a21432be76e0e8821756a7bfd3a6226e3",
             "scripts/release/html_performance_host_load_validation_test.py": "189281be",
             "scripts/release/produce_html_performance_evidence.py": "189281be",
@@ -2841,7 +2849,10 @@ class PerformanceEvidenceTest(unittest.TestCase):
             gate._validate_build_proof(bundle, self.root, ref, "candidate")
 
     def test_historical_build_uses_selected_lock_and_current_candidate_rejects_it(self) -> None:
-        current: bytes = (self.root / gate.HARNESS_ROOT / "Cargo.lock").read_bytes()
+        harness = self.root / gate.HARNESS_ROOT
+        repository = Path(__file__).resolve().parents[2]
+        current = (repository / gate.HARNESS_ROOT / "Cargo.lock").read_bytes()
+        (harness / "Cargo.lock").write_bytes(current)
         old = current + b"\n# historical fixture\n"
         old_sha = hashlib.sha256(old).hexdigest()
         selection = reference_domain.ActiveReference(
@@ -2870,7 +2881,6 @@ class PerformanceEvidenceTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "historical lock pin differs"):
                 gate._validate_build_proof(bundle, self.root, ref, "candidate",
                                            historical_reference=wrong, git_query=query)
-            harness = self.root / gate.HARNESS_ROOT
             self.assertEqual(gate._runtime_lock_packages(harness, historical_lock=(old, old_sha)),
                              gate._runtime_lock_packages(harness))
             with self.assertRaisesRegex(ValueError, "common lock pin differs"):
@@ -4278,7 +4288,7 @@ class PerformanceEvidenceTest(unittest.TestCase):
                    "lock_sha256": historical["lockSha256"]},
         }
         expected["arms"] = arms
-        with patch.object(canonical_gate, "LOCK_SHA", "0" * 64):
+        with patch.object(gate, "LOCK_SHA", "0" * 64):
             valid = {"baseline": historical, "candidate": candidate}
             self.assertEqual(gate.source_contract(bundle, self.root, expected, validated_builds=valid)["head"], self.head)
             for key in ("head", "sourceSnapshotSha256", "lockSha256"):
@@ -5110,13 +5120,6 @@ class BaselineArmContractTest(unittest.TestCase):
 
 class PerformanceAcquisitionTest(unittest.TestCase):
     def setUp(self) -> None:
-        owner_lock = Path(__file__).resolve().parents[1] / "html/performance-harness/Cargo.lock"
-        synthetic_lock_sha = hashlib.sha256(owner_lock.read_bytes()).hexdigest()
-        self.addCleanup(patch.stopall)
-        patch.object(gate, "LOCK_SHA", synthetic_lock_sha).start()
-        patch.object(canonical_gate, "LOCK_SHA", synthetic_lock_sha).start()
-        patch.object(remote_admission.gate, "LOCK_SHA", synthetic_lock_sha).start()
-        patch.object(remote_evidence, "LOCK_SHA", synthetic_lock_sha).start()
         self.fixture: PerformanceEvidenceTest = PerformanceEvidenceTest(
             "test_equal_all_three_viewports_pass_with_diagnostic_acceptance_false"
         )

@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import html_performance_source_reuse as reuse
 import verify_html_performance_evidence as evidence
+from html_performance_source_materialization import SPLIT_KRR_SOURCE
 from html_performance_source_reuse import validate_reuse_source
 from verify_html_performance_evidence import LOCK_SHA, _v3_authenticate_programs, _verified_reuse_context, committed_records
 
@@ -21,6 +22,7 @@ def git(root: Path, *args: str) -> str:
 def historical_reuse_endpoint(root: Path, path: str) -> bytes:
     historical = {
         "scripts/release/html_performance_source_reuse_test.py": reuse.SAME_BINARY_REVIEWED_BASE,
+        "scripts/release/html_performance_epoch_reuse.py": SPLIT_KRR_SOURCE,
         "scripts/release/html_performance_epoch_reuse_test.py": "e1bc9abde2507fdbd6cee7cd66306506aa7b4399",
         "scripts/drawio/candidate-svg-rasterize.ts": "e1bc9abde2507fdbd6cee7cd66306506aa7b4399",
     }
@@ -632,7 +634,9 @@ class SourceReuseTest(unittest.TestCase):
         old_lock = subprocess.check_output(["git", "-C", str(root), "show", head + ":" + lock])
         self.assertEqual(hashlib.sha256(old_lock).hexdigest(),
                          "dc865c759e8b6493cc01bf7311309fb4dfb60e41db792abf5a288bb51d20dd9d")
-        self.assertEqual(hashlib.sha256((root / lock).read_bytes()).hexdigest(), LOCK_SHA)
+        fixed_krr_lock = subprocess.check_output(["git", "--no-replace-objects", "-C", str(root),
+                                                  "show", f"{SPLIT_KRR_SOURCE}:{lock}"])
+        self.assertEqual(hashlib.sha256(fixed_krr_lock).hexdigest(), LOCK_SHA)
         names = ("html_performance_source_reuse.py", "html_performance_source_reuse_test.py",
                  "html_performance_epoch_reuse.py", "html_performance_epoch_reuse_test.py")
         for name in names:
@@ -644,7 +648,8 @@ class SourceReuseTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertTrue(reuse.validation_cohort_change(path, before, after, "100644", "100644"))
                 self.assertFalse(reuse.validation_cohort_change(path, before, after, "100644", "100755"))
-                if name in {"html_performance_source_reuse_test.py", "html_performance_epoch_reuse_test.py"}:
+                if name in {"html_performance_source_reuse_test.py", "html_performance_epoch_reuse.py",
+                            "html_performance_epoch_reuse_test.py"}:
                     live = (root / path).read_bytes()
                     self.assertFalse(reuse.validation_cohort_change(
                         path, before, (hashlib.sha256(live).hexdigest(), len(live)), "100644", "100644"))
@@ -663,7 +668,8 @@ class SourceReuseTest(unittest.TestCase):
         self.assertFalse(reuse.validation_cohort_change(path, previous, unknown, "100644", "100644"))
         self.assertFalse(reuse.validation_cohort_change(path, previous, current, "100644", "100755"))
         self.assertFalse(reuse.validation_cohort_change(path, previous, None, "100644", None))
-        live = (root / path).read_bytes()
+        live = subprocess.check_output(["git", "--no-replace-objects", "-C", str(root),
+                                        "show", f"{SPLIT_KRR_SOURCE}:{path}"])
         self.assertFalse(reuse.validation_cohort_change(
             path, previous, (hashlib.sha256(live).hexdigest(), len(live)), "100644", "100644"))
 

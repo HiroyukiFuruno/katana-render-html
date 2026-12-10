@@ -52,6 +52,20 @@ class ObserverWorkflowTest(unittest.TestCase):
         self.assertIn("HTML visual and font evidence reused", visual_report_text)
         self.assertIn("performance remains deferred to issue #106", visual_report_text)
 
+    def test_owner_release_tests_run_before_evidence_reuse(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/html-native.yml").read_text(encoding="utf8")
+        steps = workflow_steps(workflow_job(workflow, "paired-performance"))
+        by_name = {step.get("name"): step for step in steps}
+        test = by_name["Verify HTML performance evidence regressions"]
+        prerequisites = ("Install JavaScript dependencies and validation package", "Set up Python 3.13", "Install uv")
+        for name in prerequisites:
+            self.assertLess(steps.index(by_name[name]), steps.index(test))
+        self.assertLess(steps.index(test), steps.index(by_name["Verify optional local HTML performance evidence"]))
+        self.assertEqual(test["run"], "python3 scripts/release/run_html_performance.py --bootstrap test")
+        self.assertNotIn("if", test)
+        self.assertNotIn("continue-on-error", test)
+
     def test_fresh_capture_uses_verified_pinned_observer_from_release_or_ci(self) -> None:
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/html-native.yml").read_text(encoding="utf8")

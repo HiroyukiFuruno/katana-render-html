@@ -6,7 +6,7 @@ import stat
 from pathlib import Path
 
 import html_performance_retention_capture as capture_domain
-import produce_html_performance_evidence as producer
+from shared_native_process import process_proof
 import verify_html_performance_evidence as gate
 
 SCHEMA = "krr-html-retention-observation-v1"
@@ -316,7 +316,7 @@ def _check_native_closure(bundle: gate.Bundle, lifecycle: gate.JsonObject,
     gate.require(len(raw_ids) == 2, "retention raw identity count differs")
     identities = [(gate._integer(item.get("device"), "retention raw device"),
                    gate._integer(item.get("inode"), "retention raw inode")) for item in raw_ids]
-    gate.require(producer._writable_raw_holders(native_stdout.read_bytes(), identities) == [],
+    gate.require(process_proof._writable_raw_holders(native_stdout.read_bytes(), identities) == [],
                  "retention writable raw holder remains")
 
 

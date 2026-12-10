@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import html_performance_epoch_reuse as epoch
+from html_performance_source_materialization import SPLIT_KRR_SOURCE
 import native_coverage_local_context as native_context
 import verify_html_performance_evidence as gate
 
@@ -257,7 +258,8 @@ class DeclaredInputsTest(unittest.TestCase):
             epoch.compare_declared_inputs(reader, prior, reader, new)
         epoch.compare_declared_inputs(reader, prior, reader, new, program_changes=frozenset({name}))
         # Native rasterの実装変更は過去の整形だけの許可と同一視しない。
-        changed = (repo / name).read_bytes()
+        changed = subprocess.check_output(["git", "--no-replace-objects", "-C", str(repo),
+                                           "show", f"{SPLIT_KRR_SOURCE}:{name}"])
         changed_sha = hashlib.sha256(changed).hexdigest()
         self.assertNotEqual(changed_sha, checksum)
         changed_relative = "added-native-raster"

@@ -5145,14 +5145,14 @@ class MeasurementLifecycleIntegrationTests(unittest.TestCase):
             self.assertEqual(len(symbolic_calls), 2)
 
     def test_lifecycle_record_write_failure_keeps_primary_command_failure(self) -> None:
-        original_write = typed_producer.write
+        original_write = process_proof.write
 
-        def fail_lifecycle_record(path: Path, value: object) -> typed_producer.FilePin:
+        def fail_lifecycle_record(path: Path, value: object) -> process_proof.FilePin:
             if path.name == "lifecycle.json":
                 raise OSError("lifecycle record unavailable")
             return original_write(path, value)
 
-        with patch.object(typed_producer, "write", side_effect=fail_lifecycle_record):
+        with patch.object(process_proof, "write", side_effect=fail_lifecycle_record):
             with self.assertRaisesRegex(RuntimeError, "lifecycle record write failed") as caught:
                 self.invoke("nonzero")
         self.assertIn("CalledProcessError", str(caught.exception))

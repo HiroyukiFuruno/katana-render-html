@@ -63,8 +63,8 @@ def observe_system_only_worker(
                      and os.path.normpath(dependency) == dependency,
                      "system-only worker has non-system dependency")
     records: dict[str, dict[str, object]] = {}
-    native_context._record_macho_closure(path, records, "worker")
-    gate.require(not records and not native_context._macho_rpaths(path),
+    native_context._record_macho_closure(path, records, "worker", cwd=None)
+    gate.require(not records and not native_context._macho_rpaths(path, cwd=None),
                  "system-only worker closure differs")
     gate.require(inventory._stamp(path) == before and gate.sha256(path) == pin["sha256"]
                  and platform.platform() == host
