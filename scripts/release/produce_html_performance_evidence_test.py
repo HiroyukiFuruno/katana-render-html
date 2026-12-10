@@ -4850,16 +4850,14 @@ class FrozenBinaryCarryUnitTests(unittest.TestCase):
 
 
 def _lifecycle_fixture(mode: str) -> int:
-    if mode not in {"exit", "nonzero", "wait", "ignore", "parent", "interrupt-parent-on-term"}:
+    if mode not in {"exit", "nonzero", "wait", "parent", "interrupt-parent-on-term"}:
         raise ValueError("unknown lifecycle fixture mode")
     os.write(1, b"fixture stdout\n")
     os.write(2, b"fixture stderr\n")
     if mode == "parent":
         child = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--lifecycle-fixture", "wait"])
         os.write(1, f"child={child.pid}\n".encode())
-    elif mode in {"wait", "ignore"}:
-        if mode == "ignore":
-            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    elif mode == "wait":
         time.sleep(30)
     elif mode == "interrupt-parent-on-term":
         def interrupt_parent(signum: int, frame: FrameType | None) -> None:
@@ -4947,9 +4945,45 @@ class MeasurementLifecycleIntegrationTests(unittest.TestCase):
     def test_actual_timeout_terminates_term_ignoring_child_and_preserves_raw(self) -> None:
         limits = dict(process_proof.MEASUREMENT_LIMITS)
         limits["worker"] = 0.5
-        with patch.object(process_proof, "MEASUREMENT_LIMITS", limits):
+        ready = self.logs.parent / "measurement-fixture.ready"
+        fixture = (
+            "import os, signal, sys, time\n"
+            "from pathlib import Path\n"
+            "time.sleep(0.6)\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "os.write(1, b'fixture stdout\\n')\n"
+            "os.write(2, b'fixture stderr\\n')\n"
+            "Path(sys.argv[1]).touch()\n"
+            "time.sleep(30)\n"
+        )
+        real_popen = subprocess.Popen
+
+        def spawn_ready(
+            args: list[str], *, cwd: Path | None, env: Mapping[str, str] | None, stdin: int | BinaryIO,
+            stdout: BinaryIO, stderr: BinaryIO, start_new_session: bool,
+        ) -> subprocess.Popen[bytes]:
+            child = real_popen(args, cwd=cwd, env=env, stdin=stdin, stdout=stdout, stderr=stderr,
+                               start_new_session=start_new_session)
+            ready_deadline = time.monotonic() + 5
+            while not ready.is_file():
+                if child.poll() is not None:
+                    self.fail("measurement fixture exited before producing its output")
+                if time.monotonic() >= ready_deadline:
+                    child.kill()
+                    child.wait(timeout=1)
+                    self.fail("measurement fixture did not become ready")
+                time.sleep(0.01)
+            return child
+
+        # 同じ子の出力とシグナル登録を確認してから、実際のtimeout判定へ進める。
+        with (patch.object(process_proof, "MEASUREMENT_LIMITS", limits),
+              patch.object(process_proof.subprocess, "Popen", side_effect=spawn_ready)):
             with self.assertRaises(subprocess.TimeoutExpired) as caught:
-                self.invoke("ignore")
+                typed_producer._measurement_command(
+                    [sys.executable, "-c", fixture, str(ready)],
+                    role="worker", log_directory=self.logs,
+                )
+        self.assertTrue(ready.is_file())
         self.assertIn(b"fixture stdout", typed_producer._bytes(caught.exception.output, "stdout"))
         self.assertIn(b"fixture stderr", typed_producer._bytes(caught.exception.stderr, "stderr"))
         self.assertIn("TimeoutExpired", gate._text(self.evidence()["failure"], "failure"))
