@@ -78,9 +78,6 @@ xmltree = "0.12"
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 nix = { version = "0.32.0", default-features = false, features = ["fs", "mount", "resource"] }
 
-[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
-skia-safe = { version = "=0.158.0", default-features = false, features = ["binary-cache", "pdf"] }
-
 [dev-dependencies]
 katana-render-support = { version = "=0.1.0", features = ["test-support"] }
 katana-js-runtime = { version = "=0.1.0", features = ["test-support"] }
@@ -89,6 +86,9 @@ rstest = { version = "0.29.1", default-features = false }
 rustybuzz = "0.20.1"
 katana-svg-engine = { version = "0.4.30", features = ["test-support"] }
 tempfile = "=3.27.0"
+
+[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dev-dependencies]
+skia-safe = { version = "=0.158.0", default-features = false, features = ["binary-cache", "pdf"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 core-foundation = "=0.10.1"

@@ -1178,7 +1178,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "simplecss",
- "skia-safe",
  "svgtypes",
  "taffy 0.16.1",
  "tendril",
