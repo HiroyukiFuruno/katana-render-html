@@ -161,10 +161,26 @@ impl HtmlInteractiveSession {
         &mut self,
         viewport: HtmlBrowserViewport,
     ) -> Result<(), HtmlBrowserError> {
+        self.resize_with_backing(viewport, None)
+    }
+
+    pub(in crate::renderer::backends) fn resize_with_rgba(
+        &mut self,
+        viewport: HtmlBrowserViewport,
+        pixels: Vec<u8>,
+    ) -> Result<(), HtmlBrowserError> {
+        self.resize_with_backing(viewport, Some(pixels))
+    }
+
+    fn resize_with_backing(
+        &mut self,
+        viewport: HtmlBrowserViewport,
+        backing: Option<Vec<u8>>,
+    ) -> Result<(), HtmlBrowserError> {
         viewport.validate()?;
         self.viewport = viewport;
         self.flow_projection_fingerprint = None;
-        self.render_resize_frame()
+        self.render_resize_frame(backing)
     }
 }
 

@@ -12,7 +12,7 @@ mod tests;
 
 impl HtmlInteractiveSession {
     pub(super) fn render_frame(&mut self) -> Result<(), HtmlBrowserError> {
-        self.render_frame_with_resize_resolution(false)
+        self.render_frame_with_resize_resolution(false, None)
     }
 
     pub(super) fn render_initial_fragment_frame(
@@ -29,13 +29,17 @@ impl HtmlInteractiveSession {
         self.render_frame()
     }
 
-    pub(super) fn render_resize_frame(&mut self) -> Result<(), HtmlBrowserError> {
-        self.render_frame_with_resize_resolution(true)
+    pub(super) fn render_resize_frame(
+        &mut self,
+        backing: Option<Vec<u8>>,
+    ) -> Result<(), HtmlBrowserError> {
+        self.render_frame_with_resize_resolution(true, backing)
     }
 
     fn render_frame_with_resize_resolution(
         &mut self,
         resolve_resize_scroll: bool,
+        backing: Option<Vec<u8>>,
     ) -> Result<(), HtmlBrowserError> {
         #[cfg(all(test, target_os = "macos"))]
         let _font_observer =
@@ -43,7 +47,7 @@ impl HtmlInteractiveSession {
         let generation = self.generation + 1;
         let total_started = self.trace.start();
         let (render, pixels) = self.font_cache.clone().with_frame(|| {
-            self.render_frame_layout_and_rasterize(generation, resolve_resize_scroll)
+            self.render_frame_layout_and_rasterize(generation, resolve_resize_scroll, backing)
         })?;
         let started = self.trace.start();
         let result = self.store_frame(render, pixels);
@@ -57,6 +61,7 @@ impl HtmlInteractiveSession {
         &mut self,
         generation: u64,
         resolve_resize_scroll: bool,
+        backing: Option<Vec<u8>>,
     ) -> Result<(LayoutResult, Vec<u8>), HtmlBrowserError> {
         let render = self.layout_frame(generation, resolve_resize_scroll)?;
         let pixels = self.traced_rasterize(
@@ -64,6 +69,7 @@ impl HtmlInteractiveSession {
             &render.svg,
             &render.generated_clip_provenance,
             &render.generated_html_text_provenance,
+            backing,
         )?;
         Ok((render, pixels))
     }
