@@ -1258,9 +1258,9 @@ dependencies = [
 
 [[package]]
 name = "katana-svg-engine"
-version = "0.4.28"
+version = "0.4.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2489fecfb03a8407ecfe45922a29a756e06374f52c19c9a78cc6225b2c55dfbf"
+checksum = "26ef8549cef9320c3663b828a7f461ac5eeaff0ad7a4c513e689bcacff49a20d"
 dependencies = [
  "base64 0.22.1",
  "bytemuck",
