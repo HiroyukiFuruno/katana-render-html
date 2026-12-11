@@ -1041,9 +1041,9 @@ dependencies = [
 
 [[package]]
 name = "katana-diagram-bridge"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ee818866f33a3ddac1e364e5843b8143b4500399869181b74a6dd53ac0288fb"
+checksum = "0a6a9ca9ecf56cfdfb36462fad53af64c3584f2178aa4e56d68334b42693dd68"
 dependencies = [
  "cssparser",
  "cssparser-color",
@@ -1154,9 +1154,9 @@ dependencies = [
 
 [[package]]
 name = "katana-svg-engine"
-version = "0.4.26"
+version = "0.4.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "865e07e97a1148a2f90bae462cf12d89bfd9cea185fc2912555b9bfbe32f25e5"
+checksum = "35d44c334642742b35145fae9dc55a4237a565f55f259a151b453ff4d17f6810"
 dependencies = [
  "base64 0.22.1",
  "bytemuck",
