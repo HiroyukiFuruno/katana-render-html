@@ -28,35 +28,29 @@ pub(super) fn install_dom_bridge(
 ) -> Result<ParserBodyOnloadInstaller, HtmlRuntimeError> {
     let context = scope.get_current_context();
     let global = context.global(scope);
-    let name_error = HtmlRuntimeError::DomBridge("DOM function name allocation failed".to_string());
-    let callback_error = HtmlRuntimeError::DomBridge("DOM callback allocation failed".to_string());
-    let registration_error =
-        HtmlRuntimeError::DomBridge("DOM callback registration failed".to_string());
-    let name = v8::String::new(scope, "__krr_dom").ok_or(name_error)?;
-    let callback = v8::Function::new(scope, dom_callback).ok_or(callback_error)?;
+    let name = v8::String::new(scope, "__krr_dom").ok_or_else(|| {
+        HtmlRuntimeError::DomBridge("DOM function name allocation failed".to_owned())
+    })?;
+    let callback = v8::Function::new(scope, dom_callback)
+        .ok_or_else(|| HtmlRuntimeError::DomBridge("DOM callback allocation failed".to_owned()))?;
     global
         .set(scope, name.into(), callback.into())
-        .ok_or(registration_error)?;
-    evaluate(scope, "krr-html-dom-bootstrap", DOM_BOOTSTRAP)?;
-    install_location(scope, document_url)?;
-    ParserBodyOnloadInstaller::capture(scope)
-}
-
-fn install_location(
-    scope: &mut HtmlTryCatchScope<'_, '_, '_, '_>,
-    document_url: &str,
-) -> Result<(), HtmlRuntimeError> {
+        .ok_or_else(|| {
+            HtmlRuntimeError::DomBridge("DOM callback registration failed".to_owned())
+        })?;
     let location = location_value(document_url)?;
+    /* WHY: 文書スクリプト実行前のDOMとlocationの準備を一度のV8コンパイルで行う。 */
     evaluate(
         scope,
-        "krr-html-location",
+        "krr-html-dom-bootstrap",
         &format!(
-            "let __krrLocationValue = {location};
+            "{DOM_BOOTSTRAP}\nlet __krrLocationValue = {location};
             globalThis.location = Object.freeze(Object.defineProperties({{}},
                 Object.fromEntries(Object.keys(__krrLocationValue).map(key =>
                     [key, {{enumerable:true, get:() => __krrLocationValue[key]}}]))));"
         ),
-    )
+    )?;
+    ParserBodyOnloadInstaller::capture(scope)
 }
 
 pub(super) fn update_location(

@@ -85,6 +85,23 @@ class RetainedRunsTest(unittest.TestCase):
         self.assertFalse(older.parent.exists())
         self.assertTrue(current.parent.is_dir())
 
+    def test_latest_sealed_rejection_survives_without_replacing_accepted_candidate(self) -> None:
+        with retention.managed_output(self.root) as accepted:
+            self.seal(accepted, "accepted")
+        for number in range(2):
+            with retention.managed_output(self.root) as rejected:
+                self.seal(rejected, f"rejected-{number}")
+                receipt = rejected / "batch-receipt.json"
+                data = json.loads(receipt.read_text())
+                data.update(conditionIds=["case"], completeConditionIds=[], policyAccepted=False,
+                            formalAccepted=False, attempts=[{"condition": "case"}])
+                receipt.write_text(json.dumps(data))
+            self.assertEqual(set(self.namespace.iterdir()), {accepted.parent, rejected.parent})
+            self.assertFalse((rejected.parent / retention._CANDIDATE).exists())
+        with retention.managed_output(self.root) as replacement:
+            self.seal(replacement, "replacement")
+        self.assertEqual(set(self.namespace.iterdir()), {replacement.parent})
+
     def test_cleanup_rejects_absent_or_invalid_protected_reference_before_removal(self) -> None:
         self.namespace.mkdir(parents=True)
         interrupted = self.namespace / ("run-" + "f" * 32)

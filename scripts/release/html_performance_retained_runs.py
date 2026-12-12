@@ -71,6 +71,25 @@ def _formal_candidate(candidate: Path) -> bool:
     return False
 
 
+def _sealed_rejection(run: Path, checksum: str) -> bool:
+    receipt_path = run / _RECEIPT
+    if not _regular(receipt_path):
+        return False
+    try:
+        receipt = gate.read_json(receipt_path)
+        conditions = receipt.get("conditionIds")
+        attempts = receipt.get("attempts")
+        return (receipt.get("schema") == "krr-html-performance-batch-receipt-v2"
+                and receipt.get("status") == "closed"
+                and receipt.get("policyAccepted") is False and receipt.get("formalAccepted") is False
+                and receipt.get("completeConditionIds") == []
+                and isinstance(conditions, list) and bool(conditions)
+                and isinstance(attempts, list) and len(attempts) == len(conditions)
+                and receipt.get("bundle") == {"path": str(run / _MANIFEST), "sha256": checksum})
+    except ValueError:
+        return False
+
+
 def _candidate_dependencies(namespace: Path, candidate: Path) -> set[Path]:
     bundle = gate.Bundle(candidate / "measurement/bundle")
     dependencies: set[Path] = set()
@@ -106,6 +125,7 @@ def _prune(namespace: Path, active: str, *, newest: Path | None = None) -> Path 
     runs = [run for run in namespace.iterdir() if _RUN.fullmatch(run.name)]
     marked: list[Path] = []
     candidates: list[Path] = []
+    rejections: list[Path] = []
     for run in runs:
         _directory(run)
         manifest = run / _MANIFEST
@@ -123,21 +143,29 @@ def _prune(namespace: Path, active: str, *, newest: Path | None = None) -> Path 
                     output.write(checksum)
             if _regular(marker) and marker.read_bytes() == checksum.encode("ascii"):
                 candidates.append(run)
+        elif _sealed_rejection(run, checksum):
+            rejections.append(run)
     candidate = newest if newest in candidates else max(
         candidates, key=lambda run: ((run / _RECEIPT).stat().st_mtime_ns, run.name), default=None,
     )
     baseline = min(marked, default=None)
+    rejection = max(rejections, key=lambda run: ((run / _RECEIPT).stat().st_mtime_ns, run.name), default=None)
+    if (rejection is not None and candidate is not None
+            and (candidate / _RECEIPT).stat().st_mtime_ns > (rejection / _RECEIPT).stat().st_mtime_ns):
+        rejection = None
     try:
         formal_candidates = [run for run in candidates if _formal_candidate(run)]
         formal = max(formal_candidates, key=lambda run: ((run / _RECEIPT).stat().st_mtime_ns, run.name),
                      default=None)
         dependencies = (_candidate_dependencies(namespace, candidate)
                         if candidate is not None and candidate != formal else set())
+        if rejection is not None:
+            dependencies.update(_candidate_dependencies(namespace, rejection))
     except (ValueError, OSError, KeyError, TypeError):
         # 参照が壊れている場合は安全に削除対象を特定できない。
         return None
     for run in runs:
-        if (run not in (baseline, candidate, formal) and run not in dependencies
+        if (run not in (baseline, candidate, formal, rejection) and run not in dependencies
                 and not protected(run)):
             shutil.rmtree(run)
     if formal is None or formal == candidate:
