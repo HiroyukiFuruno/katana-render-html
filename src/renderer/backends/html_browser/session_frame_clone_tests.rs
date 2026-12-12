@@ -143,3 +143,40 @@ pub(super) fn with_frame_session(
         })
     );
 }
+
+#[test]
+fn failed_refresh_keeps_the_published_frame_and_metrics() -> Result<(), Box<dyn std::error::Error>>
+{
+    let source = super::HtmlBrowserSource::new(
+        "<p>visible</p><script>setTimeout(() => { globalThis.__krrPrepareIntersectionObservers = () => { throw new Error(\"layout observer failed\"); }; }, 1);</script>",
+        FRAME_ORIGIN,
+    )?;
+    let viewport = super::HtmlBrowserViewport::new(FRAME_WIDTH, FRAME_HEIGHT, 1.0)?;
+    let mut session = super::HtmlBrowserSession::new(source, viewport)?;
+    session.refresh_frame()?;
+    let before = session.take_frame_update().ok_or("missing update")?.clone();
+    let metrics = session
+        .latest_scroll_metrics()
+        .copied()
+        .ok_or("missing metrics")?;
+    let pointer = session
+        .latest_frame()
+        .ok_or("missing frame")?
+        .pixels
+        .as_ptr();
+    assert!(
+        session
+            .advance_time(std::time::Duration::from_millis(1))
+            .is_err()
+    );
+    assert!(session.refresh_frame().is_err());
+    assert_eq!(session.state(), super::HtmlBrowserSessionState::Active);
+    assert_eq!(session.latest_frame(), Some(&before));
+    assert_eq!(session.latest_scroll_metrics(), Some(&metrics));
+    assert_eq!(
+        session.latest_frame().map(|frame| frame.pixels.as_ptr()),
+        Some(pointer)
+    );
+    assert!(session.take_frame_update().is_none());
+    Ok(())
+}

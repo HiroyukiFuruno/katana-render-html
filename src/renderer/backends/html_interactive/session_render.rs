@@ -15,6 +15,68 @@ impl HtmlInteractiveSession {
         self.render_frame_with_resize_resolution(false, None)
     }
 
+    pub(in crate::renderer::backends) fn refresh_preserving_frame(
+        &mut self,
+        frame: &mut HtmlBrowserFrame,
+    ) -> Result<bool, HtmlBrowserError> {
+        if frame.viewport != self.viewport
+            || frame.origin != self.source.origin
+            || frame.generation != self.generation
+            || self.latest_frame.is_some()
+        {
+            self.refresh_frame()?;
+            return Ok(false);
+        }
+        self.viewport.validate()?;
+        #[cfg(all(test, target_os = "macos"))]
+        let _font_observer =
+            crate::markdown::svg_rasterize::SvgRasterizeOps::font_work_frame_scope();
+        let generation = self.generation + 1;
+        let total_started = self.trace.start();
+        let (render, metrics, pixels, retained) = self.font_cache.clone().with_frame(|| {
+            let render = self.layout_frame(generation, false)?;
+            let metrics = self.frame_metrics(generation, &render)?;
+            let started = self.trace.start();
+            let (raster, retained) =
+                crate::markdown::svg_rasterize::SvgRasterizeOps::rasterize_html_svg_preserving_backing(
+                    &render.svg, 1.0, &render.generated_clip_provenance,
+                    &render.generated_html_text_provenance,
+                    (self.viewport.width, self.viewport.height),
+                    std::mem::take(&mut frame.pixels),
+                );
+            let retained = if let Some(retained) = retained {
+                frame.pixels = retained;
+                true
+            } else {
+                false
+            };
+            let raster = raster.map_err(|error| runtime_failure(error.to_string()))?;
+            if retained {
+                self.validate_raster_dimensions(raster.width, raster.height)?;
+            }
+            self.trace.finish(generation, "svg_rasterize", started, &[("rgba_bytes", raster.rgba.len())]);
+            Ok::<_, HtmlBrowserError>((render, metrics, raster.rgba, retained))
+        })?;
+        let started = self.trace.start();
+        if retained {
+            self.store_frame(render, pixels)?;
+        } else {
+            frame.pixels = pixels;
+            frame.generation = generation;
+            frame.scroll_y = metrics.scroll_y;
+            frame.content_height = metrics.content_height;
+            self.generation = generation;
+            self.latest_scroll_metrics = Some(metrics);
+            #[cfg(all(test, target_os = "macos"))]
+            super::session_render_layout::font_work::frame(Some(frame), &self.source);
+            self.store_layout_geometry(render);
+        }
+        self.trace.finish(generation, "frame_store", started, &[]);
+        self.trace
+            .finish(generation, "frame_total", total_started, &[]);
+        Ok(!retained)
+    }
+
     pub(super) fn render_initial_fragment_frame(
         &mut self,
         origin: HtmlBrowserOrigin,
@@ -141,13 +203,7 @@ impl HtmlInteractiveSession {
         pixels: Vec<u8>,
     ) -> Result<(), HtmlBrowserError> {
         let generation = self.generation + 1;
-        let metrics = HtmlBrowserScrollMetrics::new(
-            generation,
-            self.viewport,
-            (render.content_width, render.content_height),
-            (self.scroll_geometry.scroll_x, self.scroll_geometry.scroll_y),
-            render.viewport_overflow,
-        )?;
+        let metrics = self.frame_metrics(generation, &render)?;
         let frame = self.raster_frame(pixels, render.content_height)?;
         self.generation = generation;
         self.latest_frame = Some(frame);
@@ -156,6 +212,20 @@ impl HtmlInteractiveSession {
         super::session_render_layout::font_work::frame(self.latest_frame.as_ref(), &self.source);
         self.store_layout_geometry(render);
         Ok(())
+    }
+
+    fn frame_metrics(
+        &self,
+        generation: u64,
+        render: &LayoutResult,
+    ) -> Result<HtmlBrowserScrollMetrics, HtmlBrowserError> {
+        HtmlBrowserScrollMetrics::new(
+            generation,
+            self.viewport,
+            (render.content_width, render.content_height),
+            (self.scroll_geometry.scroll_x, self.scroll_geometry.scroll_y),
+            render.viewport_overflow,
+        )
     }
 
     fn raster_frame(

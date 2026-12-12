@@ -37,7 +37,7 @@ pub(super) fn install_dom_bridge(
     global
         .set(scope, name.into(), callback.into())
         .ok_or(registration_error)?;
-    evaluate(scope, "krr-html-dom-bootstrap", DOM_BOOTSTRAP)?;
+    super::dom_bootstrap_cache::evaluate(scope)?;
     install_location(scope, document_url)?;
     ParserBodyOnloadInstaller::capture(scope)
 }

@@ -73,11 +73,11 @@ pub(super) fn perform_microtask_checkpoint(
     budget.finish()
 }
 
-fn source_allocation_error() -> HtmlRuntimeError {
+pub(super) fn source_allocation_error() -> HtmlRuntimeError {
     HtmlRuntimeError::JavaScriptException("source allocation failed".to_string())
 }
 
-fn filename_allocation_error() -> HtmlRuntimeError {
+pub(super) fn filename_allocation_error() -> HtmlRuntimeError {
     HtmlRuntimeError::JavaScriptException("filename allocation failed".to_string())
 }
 

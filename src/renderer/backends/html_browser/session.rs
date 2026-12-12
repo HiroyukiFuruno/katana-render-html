@@ -97,7 +97,18 @@ impl HtmlBrowserSession {
             .interactive
             .as_mut()
             .ok_or(HtmlBrowserError::RuntimeNotStarted)?;
-        interactive.refresh_frame()?;
+        if let Some(frame) = self.latest_frame.as_mut() {
+            if interactive.refresh_preserving_frame(frame)? {
+                self.latest_scroll_metrics = interactive.latest_scroll_metrics().copied();
+                self.frame_update_pending = true;
+                if let Some(navigation) = interactive.take_navigation() {
+                    self.pending_navigation = Some(navigation);
+                }
+                return Ok(());
+            }
+        } else {
+            interactive.refresh_frame()?;
+        }
         self.sync_interactive_state()
     }
 
