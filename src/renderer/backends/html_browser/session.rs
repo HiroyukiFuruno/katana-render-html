@@ -233,3 +233,7 @@ mod frame_reuse_tests;
 #[cfg(test)]
 #[path = "session_resize_failure_tests.rs"]
 mod resize_failure_tests;
+
+#[cfg(test)]
+#[path = "session_resize_backing_tests.rs"]
+mod resize_backing_tests;

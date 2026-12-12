@@ -162,3 +162,68 @@ fn test_error_preserves_real_runtime_failure() -> Result<(), String> {
     assert!(test_error(error).contains("typed-runtime-error"));
     Ok(())
 }
+
+#[test]
+fn javascript_exception_is_logged_and_accepted() {
+    use crate::renderer::backends::html_diagnostic_test_support::EventCapture;
+    use tracing::field::{Field, Visit};
+
+    #[derive(Default)]
+    struct ErrorFields(Option<String>);
+
+    impl Visit for ErrorFields {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            if field.name() == "error" {
+                self.0 = Some(format!("{value:?}"));
+            }
+        }
+    }
+
+    let capture = EventCapture::<ErrorFields>::new(
+        |metadata| metadata.is_event() && *metadata.level() == tracing::Level::ERROR,
+        true,
+    );
+    let result = tracing::subscriber::with_default(capture.clone(), || {
+        StaticHtmlRuntime::accept_interactive_script_result(
+            Err(super::HtmlRuntimeError::JavaScriptException(
+                "boom".to_string(),
+            )),
+            "https://example.test/index.html",
+            "inline-script",
+        )
+    });
+    assert!(result.is_ok());
+    assert!(capture.events.lock().is_ok_and(|events| {
+        events.len() == 1
+            && events[0]
+                .0
+                .as_deref()
+                .is_some_and(|error| error.contains("boom"))
+    }));
+}
+
+#[test]
+fn dom_ready_timer_exception_does_not_prevent_window_load() -> Result<(), String> {
+    use crate::renderer::backends::html_browser::HtmlBrowserSource;
+
+    let source = HtmlBrowserSource::new(
+        r#"<p id="state"></p><script>
+          setTimeout(() => { throw new Error('ready timer'); }, 0);
+          window.addEventListener('load', () => {
+            document.getElementById('state').textContent = 'loaded';
+          });
+        </script>"#,
+        "https://example.test/index.html",
+    )
+    .map_err(|error| error.to_string())?;
+    let session = StaticHtmlRuntime
+        .start_interactive(&source)
+        .map_err(test_error)?;
+    assert!(
+        session
+            .snapshot()
+            .map_err(test_error)?
+            .contains(">loaded</p>")
+    );
+    Ok(())
+}

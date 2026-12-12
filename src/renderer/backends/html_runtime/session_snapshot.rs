@@ -136,14 +136,14 @@ impl StaticHtmlRuntimeSession {
 #[cfg(test)]
 mod tests {
     use super::StaticHtmlRuntimeSession;
-    use crate::markdown::diagram_js_runtime::DiagramV8Runtime;
     use crate::private_v8 as v8;
     use crate::renderer::backends::html_runtime::types::HtmlRuntimeError;
+    use katana_js_runtime::JsRuntime;
     use std::collections::HashMap;
 
     #[test]
     fn snapshot_reports_unavailable_dom_state_when_bridge_slot_is_missing() {
-        DiagramV8Runtime::ensure_initialized();
+        JsRuntime::initialize();
         let session = StaticHtmlRuntimeSession {
             context: None,
             isolate: Some(v8::Isolate::new(Default::default())),

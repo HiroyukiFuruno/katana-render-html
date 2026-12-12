@@ -190,4 +190,10 @@ mod tests {
         assert_eq!(element_sibling_positions(&text), (1, 1, 1));
         Ok(())
     }
+
+    #[test]
+    fn document_root_without_parent_uses_default_sibling_position() {
+        let document = HtmlDocument::parse("<main><p>text</p></main>");
+        assert_eq!(element_sibling_positions(&document.document), (1, 1, 1));
+    }
 }
