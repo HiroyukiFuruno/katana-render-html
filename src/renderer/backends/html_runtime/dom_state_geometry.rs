@@ -30,24 +30,29 @@ impl HtmlLayoutMetrics {
     }
 
     fn replace_boxes(&mut self, boxes: impl IntoIterator<Item = LayoutMetricWithIntersection>) {
-        self.boxes = boxes
-            .into_iter()
-            .map(
-                |((node_id, x, y, width, height, rotation_degrees), intersection_metadata)| {
-                    (
-                        node_id,
-                        HtmlLayoutBox {
-                            x,
-                            y,
-                            width,
-                            height,
-                            rotation_degrees,
-                            intersection_metadata,
-                        },
-                    )
-                },
-            )
-            .collect();
+        let boxes = boxes.into_iter().map(
+            |((node_id, x, y, width, height, rotation_degrees), intersection_metadata)| {
+                (
+                    node_id,
+                    HtmlLayoutBox {
+                        x,
+                        y,
+                        width,
+                        height,
+                        rotation_degrees,
+                        intersection_metadata,
+                    },
+                )
+            },
+        );
+        let (minimum, maximum) = boxes.size_hint();
+        if maximum == Some(minimum) && minimum >= self.boxes.len() {
+            // WHY: 同じ規模の画面更新で確保領域を使い回し、要素が減ったときは保持しない。
+            self.boxes.clear();
+            self.boxes.extend(boxes);
+        } else {
+            self.boxes = boxes.collect();
+        }
     }
 }
 
