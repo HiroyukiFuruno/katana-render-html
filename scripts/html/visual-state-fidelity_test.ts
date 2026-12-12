@@ -325,11 +325,15 @@ describe("catalog stage90 rejection diagnostics", () => {
 
   test("identifies an observer failure and a font-probe failure using fixed details", () => {
     const diagnostics = catalogStage90RejectionDiagnostics(
-      ["visual", "events"],
+      ["visual", "schema", "events"],
       [
         {
           error:
             "ObserverBrowserFailure: observer Chrome evidence validation failed: Error: used strike has no joined scaler: observer-scaler-file-uri-needs-normalization\n/private/trace.json",
+        },
+        {
+          error:
+            "Error: used strike has no joined scaler: observer-scaler-physical-face-binding-invalid\n/private/font.ttc",
         },
         {
           ...completeRow,
@@ -344,6 +348,11 @@ describe("catalog stage90 rejection diagnostics", () => {
         conditionId: "visual",
         category: "capture-exception",
         detail: "observer-scaler-file-uri-needs-normalization",
+      },
+      {
+        conditionId: "schema",
+        category: "capture-exception",
+        detail: "observer-scaler-physical-face-binding-invalid",
       },
       {
         conditionId: "events",

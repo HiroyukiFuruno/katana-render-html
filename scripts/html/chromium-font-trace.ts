@@ -142,6 +142,11 @@ type FontIdentity = Omit<ChromiumFontInstance, "paintSerials" | "join">;
 export const OBSERVER_SCALER_REJECTION_CODES = [
   "observer-scaler-no-event",
   "observer-scaler-conflicting-descriptor",
+  "observer-scaler-font-name-invalid",
+  "observer-scaler-physical-file-identity-invalid",
+  "observer-scaler-physical-face-binding-invalid",
+  "observer-scaler-physical-face-metadata-invalid",
+  "observer-scaler-axis-inventory-invalid",
   "observer-scaler-invalid-font-schema",
   "observer-scaler-invalid-variation-schema",
   "observer-scaler-missing-descriptor-path",
@@ -349,6 +354,21 @@ function canonicalPhysicalFilePath(descriptorURL: string): string | undefined {
   }
 }
 
+function actualFontRejection(actual: unknown, error: z.ZodError): ScalerRejectionToken {
+  if (hasMissingDescriptorPath(actual)) return "observer-scaler-missing-descriptor-path";
+  const fields = new Set(error.issues.map((issue) => issue.path[0]));
+  if (fields.has("physicalFileSHA256") || fields.has("physicalFileAvailable"))
+    return "observer-scaler-physical-file-identity-invalid";
+  if (fields.has("physicalFaceBindingStatus"))
+    return "observer-scaler-physical-face-binding-invalid";
+  if (fields.has("physicalFaceTtcIndex") || fields.has("physicalFaceFvarTablePresent"))
+    return "observer-scaler-physical-face-metadata-invalid";
+  if (fields.has("postScriptName")) return "observer-scaler-font-name-invalid";
+  if (fields.has("axes") || fields.has("axisInventoryAvailable"))
+    return "observer-scaler-axis-inventory-invalid";
+  return "observer-scaler-invalid-font-schema";
+}
+
 function parseFontIdentity(args: EventArgs): ParsedFontIdentity {
   const actualValue = parseJsonValue(stringArg(args, "actualFont"));
   const actualResult = actualFontSchema.safeParse(actualValue);
@@ -357,11 +377,7 @@ function parseFontIdentity(args: EventArgs): ParsedFontIdentity {
   );
   const descriptor = parseDescriptor(args);
   if (!actualResult.success)
-    return {
-      rejection: hasMissingDescriptorPath(actualValue)
-        ? "observer-scaler-missing-descriptor-path"
-        : "observer-scaler-invalid-font-schema",
-    };
+    return { rejection: actualFontRejection(actualValue, actualResult.error) };
   if (!positionResult.success) return { rejection: "observer-scaler-invalid-variation-schema" };
   if (descriptor === undefined) return { rejection: "observer-scaler-invalid-font-schema" };
   const actual = actualResult.data;

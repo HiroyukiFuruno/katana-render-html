@@ -335,7 +335,30 @@ test("used scaler rejections are granular and redact trace values", () => {
       {
         name: "invalid-font",
         events: mutateActual(valid, (actual) => ({ ...actual, postScriptName: "" })),
-        code: "observer-scaler-invalid-font-schema",
+        code: "observer-scaler-font-name-invalid",
+      },
+      {
+        name: "unavailable-physical-file",
+        events: mutateActual(valid, (actual) => ({ ...actual, physicalFileAvailable: false })),
+        code: "observer-scaler-physical-file-identity-invalid",
+      },
+      {
+        name: "unbound-physical-face",
+        events: mutateActual(valid, (actual) => ({
+          ...actual,
+          physicalFaceBindingStatus: "unknown",
+        })),
+        code: "observer-scaler-physical-face-binding-invalid",
+      },
+      {
+        name: "invalid-physical-face-index",
+        events: mutateActual(valid, (actual) => ({ ...actual, physicalFaceTtcIndex: -1 })),
+        code: "observer-scaler-physical-face-metadata-invalid",
+      },
+      {
+        name: "invalid-axis-inventory",
+        events: mutateActual(valid, (actual) => ({ ...actual, axisInventoryAvailable: "unknown" })),
+        code: "observer-scaler-axis-inventory-invalid",
       },
       {
         name: "invalid-variation",
