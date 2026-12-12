@@ -1,6 +1,4 @@
-use crate::renderer::backends::html_runtime::evaluation::{
-    compile_unbounded, evaluate_value_unbounded, run_unbounded,
-};
+use crate::renderer::backends::html_runtime::evaluation::{compile_unbounded, run_unbounded};
 use crate::renderer::backends::html_runtime::execution::ExecutionBudget;
 use crate::renderer::backends::html_runtime::script::{HtmlTryCatchScope, check_bridge_error};
 use crate::renderer::backends::html_runtime::types::HtmlRuntimeError;
@@ -51,15 +49,26 @@ fn run_due_timers(
     elapsed: f64,
 ) -> Result<bool, HtmlRuntimeError> {
     const SCRIPT_NAME: &str = "krr-html-timer-pump";
-    let code = format!("globalThis.__krrRunTimers?.({elapsed});");
-    let ran = evaluate_value_unbounded(scope, SCRIPT_NAME, &code)?.is_true();
+    const ZERO_ELAPSED: &str = "globalThis.__krrRunTimers?.(0);";
+    let advances_time = elapsed.to_bits() != 0.0_f64.to_bits();
+    let first = if advances_time {
+        let code = format!("globalThis.__krrRunTimers?.({elapsed});");
+        compile_unbounded(scope, SCRIPT_NAME, &code)?
+    } else {
+        compile_unbounded(scope, SCRIPT_NAME, ZERO_ELAPSED)?
+    };
+    let ran = run_unbounded(scope, first)?.is_true();
     finish_timer_task(scope)?;
     if !ran {
         return Ok(false);
     }
 
     /* WHY: 時刻を進めるのは初回だけ。後続のタイマーは同じスクリプトを再利用する。 */
-    let script = compile_unbounded(scope, SCRIPT_NAME, "globalThis.__krrRunTimers?.(0);")?;
+    let script = if advances_time {
+        compile_unbounded(scope, SCRIPT_NAME, ZERO_ELAPSED)?
+    } else {
+        first
+    };
     loop {
         let ran = run_unbounded(scope, script)?.is_true();
         finish_timer_task(scope)?;
