@@ -1110,7 +1110,8 @@ def _reassessment_candidates(bundle: gate.Bundle,
         result = bundle.json(attempt["result"])
         policy = gate._object(result.get("policy"), "condition policy")
         records = policy.get("phaseRecords")
-        required = len(gate.PHASES) * (25 if result.get("comparisonStatus") == "nonComparable" else 50)
+        candidate_only = result.get("comparisonStatus") in ("nonComparable", "fixedReference")
+        required = len(gate.PHASES) * (25 if candidate_only else 50)
         if ("memoryPolicy" in result and "memoryRetentionRef" in expected
                 and type(records) is int and records == required
                 and not result.get("failure") and not result.get("endpointFailure")):

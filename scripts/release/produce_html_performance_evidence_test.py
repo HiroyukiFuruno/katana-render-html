@@ -1174,12 +1174,16 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
     def test_reassessment_candidates_require_complete_measurement_and_retention(self) -> None:
         attempts = [cast(dict[str, typed_producer.FilePin], {"expected": {"path": str(index)},
                                                            "result": {"path": str(index)}})
-                    for index in range(5)]
+                    for index in range(7)]
         rows: list[tuple[gate.JsonObject, gate.JsonObject]] = [
             ({"memoryRetentionRef": {}}, {"memoryPolicy": {}, "comparisonStatus": "paired",
                                           "policy": {"phaseRecords": 300}}),
             ({"memoryRetentionRef": {}}, {"memoryPolicy": {}, "comparisonStatus": "nonComparable",
                                           "policy": {"phaseRecords": 150}}),
+            ({"memoryRetentionRef": {}}, {"memoryPolicy": {}, "comparisonStatus": "fixedReference",
+                                          "policy": {"phaseRecords": 150}}),
+            ({"memoryRetentionRef": {}}, {"memoryPolicy": {}, "comparisonStatus": "fixedReference",
+                                          "policy": {"phaseRecords": 300}}),
             ({}, {"memoryPolicy": {}, "comparisonStatus": "paired", "policy": {"phaseRecords": 300}}),
             ({"memoryRetentionRef": {}}, {"memoryPolicy": {}, "comparisonStatus": "paired",
                                           "policy": {"phaseRecords": 299}}),
@@ -1189,7 +1193,7 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
         bundle = Mock(spec=gate.Bundle)
         values = iter(value for pair in rows for value in pair)
         bundle.json.side_effect = lambda _ref: next(values)
-        self.assertEqual(producer._reassessment_candidates(bundle, attempts), attempts[:2])
+        self.assertEqual(producer._reassessment_candidates(bundle, attempts), attempts[:3])
 
     def test_completed_ids_only_include_accepted_measurements(self) -> None:
         non_comparable = self._non_comparable_results()[0]
