@@ -94,8 +94,8 @@ fn load_document(
     let mut document = HtmlDocument::parse(&source.raw_html);
     trace.finish(0, "dom_parse", started, &[]);
     let started = trace.start();
+    let resources = HtmlSubresourceLoader::new(source).load(&mut document);
     let loader = HtmlSubresourceLoader::new(source);
-    let resources = loader.load(&mut document);
     trace.finish(
         0,
         "subresource_load",
