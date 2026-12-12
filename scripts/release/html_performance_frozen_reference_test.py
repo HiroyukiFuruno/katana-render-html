@@ -1,9 +1,52 @@
+import json
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+import html_performance_frozen_projection as projection
 import html_performance_frozen_reference as frozen
 from html_performance_reference import ActiveReference
+
+
+class FrozenReferenceEnvironmentTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.environment: dict[str, object] = {"platform": "macOS-27.2.1-arm64", "cpuCount": 12,
+                                               "rustc": "rustc 1.100.1", "cargo": "cargo 1.100.1"}
+
+    def load_reference(self, version: int, environment: dict[str, object] | None) -> None:
+        payload: dict[str, object] = {"schema": f"krr-html-frozen-performance-reference-v{version}",
+                                      "originalBundleManifestSha256": "a" * 64,
+                                      "conditions": {str(index): {} for index in range(84)}}
+        if version == 2:
+            payload["measurementEnvironment"] = self.environment
+        raw = json.dumps(payload).encode()
+        with (patch.object(projection.gate, "_git_output", return_value=raw),
+              patch.object(projection, "REFERENCE_SHA256", projection.hashlib.sha256(raw).hexdigest())):
+            projection.load_committed_reference(Path("/repo"), "head", measurement_environment=environment)
+
+    def test_legacy_reference_remains_readable_but_cannot_start_new_measurement(self) -> None:
+        self.load_reference(1, None)
+        with self.assertRaisesRegex(ValueError, "no recorded measurement environment"):
+            self.load_reference(1, self.environment)
+
+    def test_environment_matches_before_candidate_measurement(self) -> None:
+        self.load_reference(2, self.environment)
+        with self.assertRaisesRegex(ValueError, "differs: cargo, platform, rustc"):
+            self.load_reference(2, {**self.environment, "platform": "macOS-27.2-arm64",
+                                    "rustc": "rustc 1.97.1", "cargo": "cargo 1.97.1"})
+
+    def test_superseded_reference_can_only_authenticate_existing_evidence(self) -> None:
+        raw = json.dumps({"schema": "krr-html-frozen-performance-reference-v1",
+                          "originalBundleManifestSha256": "b" * 64,
+                          "conditions": {str(index): {} for index in range(84)}}).encode()
+        digest = projection.hashlib.sha256(raw).hexdigest()
+        with (patch.object(projection.gate, "_git_output", return_value=raw),
+              patch.object(projection, "REFERENCE_SHA256", "c" * 64),
+              patch.object(projection, "HISTORICAL_REFERENCE_SHA256", digest)):
+            self.assertEqual(len(projection.load_committed_reference(Path("/repo"), "historical")), 84)
+            with self.assertRaisesRegex(ValueError, "require the current fixed reference"):
+                projection.load_committed_reference(Path("/repo"), "historical",
+                                                    measurement_environment=self.environment)
 
 
 class FrozenReferenceTest(unittest.TestCase):

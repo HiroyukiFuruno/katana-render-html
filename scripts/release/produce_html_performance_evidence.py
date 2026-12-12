@@ -3378,6 +3378,24 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
     lifecycle = output.parent / f"{output.name}.lifecycle"
     gate.require(not lifecycle.exists(), "fresh measurement lifecycle output required")
     git_query = _make_git_query(lifecycle, scratch_root=root / "tmp")
+    frozen_rows: gate.JsonObject | None = None
+    frozen_pin: FilePin | None = None
+    reference_head: str | None = None
+    reference_environment: gate.JsonObject | None = None
+    if fixed_reference:
+        from html_performance_frozen_projection import load_committed_reference, REFERENCE_PATH, REFERENCE_SHA256
+
+        reference_file = root / REFERENCE_PATH
+        reference_head = gate.git(root, "rev-parse", "HEAD", git_query=git_query).strip()
+        reference_environment = {
+            "platform": platform.platform(),
+            "cpuCount": os.cpu_count(),
+            "rustc": command(["rustc", "-vV"], text=True, role="tool-query", log_directory=lifecycle),
+            "cargo": command(["cargo", "-vV"], text=True, role="tool-query", log_directory=lifecycle),
+        }
+        frozen_rows = load_committed_reference(root, reference_head, transported=reference_file,
+                                             measurement_environment=reference_environment, git_query=git_query)
+        frozen_pin = {"path": str(reference_file), "sha256": REFERENCE_SHA256}
     if resume_batch is not None:
         resumed_receipt, resumed_bundle, resumed_attempts = load_closed_batch(
             resume_batch.resolve(), root, fixed_epoch=fixed_epoch, git_query=git_query,
@@ -3581,14 +3599,8 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                                                       build_inputs.source_before, git_query=git_query))
     approved = write(output / "approved-source.json", initial)
     head = gate._text(initial["head"], "source HEAD")
-    frozen_rows: gate.JsonObject | None = None
-    frozen_pin: FilePin | None = None
     if fixed_reference:
-        from html_performance_frozen_projection import load_committed_reference, REFERENCE_PATH, REFERENCE_SHA256
-
-        reference_file = root / REFERENCE_PATH
-        frozen_rows = load_committed_reference(root, head, transported=reference_file, git_query=git_query)
-        frozen_pin = {"path": str(reference_file), "sha256": REFERENCE_SHA256}
+        gate.require(head == reference_head, "candidate HEAD changed after reference environment admission")
     if resumed_bundle is not None:
         gate.require(all((resumed_bundle.json(attempt["expected"]).get("fixedReferenceRef") is not None)
                          == fixed_reference for attempt in resumed_attempts), "resume comparison mode differs")
@@ -3836,6 +3848,10 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                       if fixed_epoch is None else
                       context(root, target, input_paths, lifecycle, git_query=git_query,
                               epoch_origin=fixed_epoch))
+    if reference_environment is not None:
+        from html_performance_frozen_projection import validate_measurement_environment
+
+        validate_measurement_environment(reference_environment, cast(gate.JsonObject, before_context["toolContext"]))
     fixed_context_pin: FilePin | None = None
     fixed_pair: gate.JsonObject | None = None
     program_records: gate.SourceRecords = {}

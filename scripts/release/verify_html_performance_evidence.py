@@ -3686,11 +3686,17 @@ def validate_attempt(bundle: Bundle, root: Path, attempt: JsonObject, *,
     order, pins = _objects(manifest["order"], "pair order"), _objects(expected["reportPins"], "report pins")
     fixed_reference = manifest.get("measurement_status") == "fixedReference"
     if fixed_reference:
-        from html_performance_frozen_projection import load_committed_reference, REFERENCE_SHA256
+        from html_performance_frozen_projection import (
+            is_reviewed_reference_sha256, load_committed_reference, validate_measurement_environment,
+        )
 
         reference_pin = _object(expected.get("fixedReferenceRef"), "fixed reference pin")
-        require(reference_pin.get("sha256") == REFERENCE_SHA256, "fixed reference pin differs")
+        require(is_reviewed_reference_sha256(reference_pin.get("sha256")), "fixed reference pin differs")
         reference_file = bundle.file(reference_pin)
+        recorded_reference = read_json(reference_file)
+        if recorded_reference.get("schema") == "krr-html-frozen-performance-reference-v2":
+            validate_measurement_environment(recorded_reference.get("measurementEnvironment"),
+                                             _object(before_context.get("toolContext"), "candidate measurement environment"))
         if fixed_reference_rows is None:
             fixed_reference_rows = load_committed_reference(root, _text(bundle.manifest.get("head"), "bundle HEAD"),
                                                             transported=reference_file, git_query=git_query)
@@ -4120,8 +4126,10 @@ def _verify_impl(directory: Path, root: Path, *, git_query: GitQuery | None = No
         if first_expected.get("fixedReferenceRef") is not None:
             from html_performance_frozen_projection import load_committed_reference
 
-            fixed_rows = load_committed_reference(root, head, transported=bundle.file(first_expected["fixedReferenceRef"]),
-                                                  git_query=git_query)
+            fixed_pin = _object(first_expected["fixedReferenceRef"], "fixed reference pin")
+            require(all(value.get("fixedReferenceRef") == fixed_pin for value in expected_rows),
+                    "catalog attempts do not share the fixed reference")
+            fixed_rows = load_committed_reference(root, head, transported=bundle.file(fixed_pin), git_query=git_query)
         if remote_context is None:
             values = [validate_attempt(bundle, root, attempt, git_query=git_query,
                                        validated_builds=None if is_v3 else validated_builds,

@@ -15,27 +15,55 @@ import verify_html_performance_evidence as gate
 
 
 REFERENCE_PATH = "docs/performance/html-performance-frozen-reference.json"
-REFERENCE_SHA256 = "81dafdac3e84a514247f50fd176b1be993425b04134a358ff5b7faf8cbc7d256"
+REFERENCE_SHA256 = "70a96b6fa11a97e402095b8ec82a165db84314c2a9c4f839390ca6adc4ffc28f"
+HISTORICAL_REFERENCE_SHA256 = "81dafdac3e84a514247f50fd176b1be993425b04134a358ff5b7faf8cbc7d256"
+
+
+def is_reviewed_reference_sha256(value: object) -> bool:
+    return value in (REFERENCE_SHA256, HISTORICAL_REFERENCE_SHA256)
 
 
 def load_committed_reference(root: Path, head: str, *, transported: Path | None = None,
+                             measurement_environment: gate.JsonObject | None = None,
                              git_query: gate.GitQuery | None = None) -> gate.JsonObject:
     value = gate._git_output(root, ("show", f"{head}:{REFERENCE_PATH}"), git_query=git_query)
     if not isinstance(value, bytes):
         raise ValueError("fixed reference Git blob is not binary")
-    gate.require(hashlib.sha256(value).hexdigest() == REFERENCE_SHA256,
+    digest = hashlib.sha256(value).hexdigest()
+    gate.require(is_reviewed_reference_sha256(digest),
                  "fixed reference differs from its reviewed SHA256")
+    if measurement_environment is not None:
+        gate.require(digest == REFERENCE_SHA256, "new measurements require the current fixed reference")
     if transported is not None:
-        gate.require(gate.sha256(transported) == hashlib.sha256(value).hexdigest(),
+        gate.require(gate.sha256(transported) == digest,
                      "transported fixed reference differs from committed data")
     payload = gate._object(json.loads(value), "committed fixed reference")
-    gate.require(set(payload) == {"schema", "originalBundleManifestSha256", "conditions"}
-                 and payload.get("schema") == "krr-html-frozen-performance-reference-v1",
-                 "fixed reference projection schema differs")
+    fields = {"schema", "originalBundleManifestSha256", "conditions"}
+    if payload.get("schema") == "krr-html-frozen-performance-reference-v2":
+        fields.add("measurementEnvironment")
+        validate_measurement_environment(payload.get("measurementEnvironment"), measurement_environment)
+    else:
+        gate.require(payload.get("schema") == "krr-html-frozen-performance-reference-v1",
+                     "fixed reference projection schema differs")
+        gate.require(measurement_environment is None, "fixed reference has no recorded measurement environment")
+    gate.require(set(payload) == fields, "fixed reference projection fields differ")
     gate.digest(payload.get("originalBundleManifestSha256"))
     rows = gate._object(payload.get("conditions"), "fixed reference conditions")
     gate.require(len(rows) == 84, "all 84 fixed reference conditions required")
     return rows
+
+
+def validate_measurement_environment(value: object, observed: gate.JsonObject | None) -> None:
+    environment = gate._object(value, "fixed reference measurement environment")
+    fields = {"platform", "cpuCount", "rustc", "cargo"}
+    gate.require(set(environment) == fields, "fixed reference measurement environment fields differ")
+    for name in ("platform", "rustc", "cargo"):
+        gate._text(environment[name], f"fixed reference {name}")
+    gate.require(gate._integer(environment["cpuCount"], "fixed reference CPU count") > 0,
+                 "fixed reference CPU count is invalid")
+    if observed is not None:
+        differences = sorted(name for name in fields if environment[name] != observed.get(name))
+        gate.require(not differences, "fixed reference measurement environment differs: " + ", ".join(differences))
 
 
 def project_condition(reference: frozen.FrozenCondition) -> gate.JsonObject:
