@@ -3,6 +3,7 @@ mod dom_state;
 mod evaluation;
 mod exception;
 mod execution;
+mod execution_watchdog;
 mod interaction;
 mod promise;
 mod script;
