@@ -76,6 +76,14 @@ def _batch_policy_accepted(
     for result in results:
         policy = gate._object(result.get("policy"), "condition policy")
         saved_memory = result.get("memoryPolicy")
+        if result.get("comparisonStatus") == "fixedReference":
+            from html_performance_fixed_memory import POLICY_VERSION
+
+            fixed_memory = gate._object(saved_memory, "fixed reference memory policy")
+            if (fixed_memory.get("version") != POLICY_VERSION or fixed_memory.get("policyPass") is not True
+                    or policy != {"version": POLICY_VERSION, "policyPass": True, "phaseRecords": len(gate.PHASES) * 25}):
+                return False
+            continue
         if saved_memory is not None:
             memory = gate._object(saved_memory, "memory policy")
             retention = gate._object(memory.get("retention"), "retention policy")
@@ -298,6 +306,7 @@ class EpochContextSnapshot(TypedDict):
 
 
 class BatchOptions(TypedDict, total=False):
+    fixed_reference: bool
     max_conditions: int
     condition_ids: list[str]
     resume_batch: Path
@@ -379,6 +388,7 @@ class ExpectedPerformance(_ExpectedFields, total=False):
     catalogCurrentBuildReportRef: FilePin
     referenceParent: gate.JsonObject
     memoryRetentionRef: FilePin
+    fixedReferenceRef: FilePin
 
 
 class ConditionWorkerCollection(NamedTuple):
@@ -1478,7 +1488,7 @@ def _completed_batch_ids(
     for row, (_, _, result, _) in zip(completed_rows, results, strict=True):
         policy = gate._object(result.get("policy"), "condition policy")
         status = result.get("comparisonStatus")
-        if (status == "paired" and policy.get("status") is None
+        if (status in ("paired", "fixedReference") and policy.get("status") is None
                 or status == "nonComparable" and policy.get("conditionId") == _row_condition_id(row)):
             if _batch_policy_accepted(None, [result], True):
                 ids.append(_row_condition_id(row))
@@ -3124,7 +3134,10 @@ def _collect_condition_worker_pairs(
     arms: Mapping[str, ArmPin], root: Path, lifecycle: Path, lock: Path,
     snapshot: FilePin, environment_sha: str, batch_deadline: float | None = None,
     capture_runtime_execution: bool = False, same_binary_control: bool = False,
+    frozen_reference_candidate: bool = False,
 ) -> ConditionWorkerCollection:
+    gate.require(not (frozen_reference_candidate and same_binary_control),
+                 "a fixed-reference candidate cannot be used as a same-binary control")
     if same_binary_control:
         gate.require(builds["baseline"] == builds["candidate"]
                      and binaries["baseline"] == binaries["candidate"] == builds["candidate"].binary
@@ -3139,7 +3152,9 @@ def _collect_condition_worker_pairs(
     actual_phase_records = 0
     for pair in range(5):
         _require_batch_budget(batch_deadline)
-        for arm in (("baseline", "candidate") if pair % 2 == 0 else ("candidate", "baseline")):
+        execution_order = (("candidate",) if frozen_reference_candidate else
+                           ("baseline", "candidate") if pair % 2 == 0 else ("candidate", "baseline"))
+        for arm in execution_order:
             _require_batch_budget(batch_deadline)
             binary = binaries[arm]
             report_path = folder / "reports" / f"{arm}-{pair}.json"
@@ -3328,11 +3343,15 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
             resume_batch: Path | None = None,
             reference_parent_wrapper: Path | None = None,
             reference_parent_wrapper_sha256: str | None = None,
-            fixed_epoch: FixedEpochContextInput | None = None) -> None:
+            fixed_epoch: FixedEpochContextInput | None = None,
+            fixed_reference: bool = False) -> None:
     if catalog_manifest_path is None and not _allow_legacy_diagnostic:
         raise ValueError("catalog capture manifest required for formal performance production")
     gate.require(condition_ids is None or catalog_manifest_path is not None,
                  "condition ids require a catalog")
+    gate.require(not fixed_reference or (catalog_manifest_path is not None and fixed_epoch is None
+                 and not _allow_catalog_diagnostic and not _allow_legacy_diagnostic),
+                 "fixed reference requires the formal candidate catalog")
     _checked_requested_ids(condition_ids, max_conditions)
     gate.require(platform.system() == "Darwin" and platform.machine() == "arm64", "measurement lane requires macOS Apple Silicon")
     gate.require(not output.exists() and output.is_relative_to(root / "tmp"), "fresh ignored owned output required")
@@ -3561,6 +3580,17 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                                                       build_inputs.source_before, git_query=git_query))
     approved = write(output / "approved-source.json", initial)
     head = gate._text(initial["head"], "source HEAD")
+    frozen_rows: gate.JsonObject | None = None
+    frozen_pin: FilePin | None = None
+    if fixed_reference:
+        from html_performance_frozen_projection import load_committed_reference, REFERENCE_PATH, REFERENCE_SHA256
+
+        reference_file = root / REFERENCE_PATH
+        frozen_rows = load_committed_reference(root, head, transported=reference_file, git_query=git_query)
+        frozen_pin = {"path": str(reference_file), "sha256": REFERENCE_SHA256}
+    if resumed_bundle is not None:
+        gate.require(all((resumed_bundle.json(attempt["expected"]).get("fixedReferenceRef") is not None)
+                         == fixed_reference for attempt in resumed_attempts), "resume comparison mode differs")
     inventory_digest = gate._text(initial["inventoryDigest"], "source inventory digest")
     target = root / "target"
     source_records = build_inputs.source_records
@@ -3898,6 +3928,8 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
             expected["catalogBuildReportRef"] = catalog_binary_refs.build_report_ref
             expected["catalogCaptureBinaryRef"] = catalog_binary_refs.binary_ref
             expected["catalogCurrentBuildReportRef"] = catalog_binary_refs.current_build_report_ref
+        if frozen_pin is not None:
+            expected["fixedReferenceRef"] = frozen_pin
         return expected
 
     planned: dict[str, ExpectedPerformance] = {}
@@ -3905,6 +3937,12 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                                list[gate.JsonObject], list[gate.JsonObject], list[gate.JsonObject]]] = []
     for row in all_measurement_rows:
         expected = planned_expected(row)
+        if frozen_rows is not None:
+            from html_performance_frozen_projection import read_fixed_measurements
+
+            condition_id = gate._text(row.get("condition_id"), "fixed candidate condition ID")
+            frozen_condition = gate._object(frozen_rows.get(condition_id), "fixed reference condition")
+            read_fixed_measurements(frozen_condition, gate._object(row["plan"], "candidate operation plan"))
         name = gate._text(row["folder_name"], "measurement folder")
         gate.require(name not in planned, "measurement folders are duplicated")
         planned[name] = expected
@@ -3957,6 +3995,7 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                 lock=lock, snapshot=build_inputs.snapshot, environment_sha=environment_sha,
                 batch_deadline=batch_deadline,
                 capture_runtime_execution=fixed_epoch is not None,
+                frozen_reference_candidate=fixed_reference,
             )
         except BatchBudgetExhausted as error:
             worker_attempt_pins.extend(_worker_attempt_pins_in(folder))
@@ -3974,7 +4013,7 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
         worker_attempt_pins.extend(collection.worker_attempt_pins)
         expected["reportPins"].extend(collection.report_pins)
         actual_phase_records = collection.actual_phase_records
-        measurement_policy = _condition_measurement_policy(
+        measurement_policy = {} if fixed_reference else _condition_measurement_policy(
             reports, expected, condition_failures, actual_phase_records,
         )
         manifest_data: gate.JsonObject = {"measurement_executed": True, "input_sha256": expected["fixture_sha256"], "environment_sha256": environment_sha, "platform": platform.platform(), "order": order}
@@ -3984,6 +4023,8 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
         if condition_failures:
             manifest_data.update({"measurement_status": measurement_policy["status"],
                                   "failures": condition_failures})
+        if fixed_reference:
+            manifest_data["measurement_status"] = "fixedReference"
         manifest_pin = write(folder / "reports/pair-manifest.json", manifest_data)
         result = _condition_result(measurement_policy)
         if row["catalog"]:
@@ -4003,10 +4044,23 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                 )
                 expected["memoryRetentionRef"] = retention_pin
                 retention_transport_pins.extend(retention_refs)
-                result["memoryPolicy"] = memory_evidence.evaluate_retention_record(
-                    reports, cast(gate.JsonObject, expected), result,
-                    policy_version=memory_policy.CURRENT_ACCEPTANCE_POLICY_VERSION,
-                )
+                if frozen_rows is None:
+                    result["memoryPolicy"] = memory_evidence.evaluate_retention_record(
+                        reports, cast(gate.JsonObject, expected), result,
+                        policy_version=memory_policy.CURRENT_ACCEPTANCE_POLICY_VERSION,
+                    )
+                else:
+                    from html_performance_frozen_projection import compare_candidate_reports
+
+                    retention_path = Path(retention_pin["path"])
+                    gate.require(gate.sha256(retention_path) == retention_pin["sha256"], "retention observation changed")
+                    retained = [gate._number(value, "retained RSS") for value in gate._array(
+                        gate.read_json(retention_path)["retainedRssBytes"], "retained RSS samples")]
+                    verdict = compare_candidate_reports(frozen_rows, plan_data, cast(gate.JsonObject, expected),
+                                                        reports, retained)
+                    result.update(comparisonStatus="fixedReference", memoryPolicy=verdict,
+                                  policy={"version": verdict["version"], "policyPass": verdict["policyPass"],
+                                          "phaseRecords": actual_phase_records})
             except BaseException as error:
                 if not batch_mode:
                     raise
@@ -4080,6 +4134,8 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                            *capacity_transport_refs(binding)]
     if fixed_context_pin is not None:
         refs.append(fixed_context_pin)
+    if frozen_pin is not None:
+        refs.append(frozen_pin)
     refs.extend(reference_transport_refs)
     checkout_sources: list[tuple[str, gate.SourceRecords]] = []
     if resumed_bundle is not None:
@@ -4216,7 +4272,7 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
         for attempt in transport_attempts:
             result = current_bundle.json(gate._object(attempt["result"], "attempt result reference"))
             attempt_expected = current_bundle.json(gate._object(attempt["expected"], "attempt expected reference"))
-            if "memoryPolicy" in result:
+            if "memoryPolicy" in result and result.get("comparisonStatus") != "fixedReference":
                 paths = [current_bundle.file(pin) for pin in gate._objects(attempt_expected["reportPins"], "report pins")]
                 evaluated: list[gate.JsonObject] = []
                 gate._require_v2_memory_policy(
@@ -4235,10 +4291,11 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
         non_comparable_conditions = sum(
             result.get("comparisonStatus") == "nonComparable" for result in comparison_results
         )
+        fixed_conditions = sum(result.get("comparisonStatus") == "fixedReference" for result in comparison_results)
         summary: gate.JsonObject = {
             "head": head, "bundle": str(bundle), "checks": len(transport_attempts) * 20,
             "completeConditions": len(complete_ids), "conditions": len(attempt_ids),
-            "candidateConditions": paired_conditions + non_comparable_conditions,
+            "candidateConditions": paired_conditions + non_comparable_conditions + fixed_conditions,
             "pairedConditions": paired_conditions,
             "nonComparableConditions": non_comparable_conditions,
             "formalAccepted": fixed_epoch is None and _batch_formal_acceptance(
@@ -4323,6 +4380,8 @@ def main() -> None:
     parser.add_argument("--same-binary-control", metavar="CONDITION_ID")
     parser.add_argument("--same-binary-batch-sha256")
     parser.add_argument("--candidate-build-only", action="store_true")
+    parser.add_argument("--fixed-reference", action="store_true",
+                        help="measure only the candidate against the committed fixed reference")
     parser.add_argument(
         "--diagnostic-only",
         action="store_true",
@@ -4386,6 +4445,8 @@ def main() -> None:
     output = (retained_runs.managed_output(repo, baseline=args.retention_baseline)
               if managed else nullcontext(unmanaged_output))
     batch_options: BatchOptions = {}
+    if args.fixed_reference:
+        batch_options["fixed_reference"] = True
     if args.max_conditions is not None:
         batch_options["max_conditions"] = args.max_conditions
     if args.condition_id is not None:

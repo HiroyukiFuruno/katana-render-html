@@ -13,7 +13,7 @@ DEFAULT_FAMILY_COMPARISONS = 84 * 6 * 2
 
 
 @dataclass(frozen=True)
-class PairedRegressionResult:
+class RegressionResult:
     """The auditable result of one phase/metric regression comparison."""
 
     library: str
@@ -38,6 +38,9 @@ class PairedRegressionResult:
             "detectedBad": self.detected_bad,
             "reason": self.reason,
         }
+
+
+PairedRegressionResult = RegressionResult
 
 
 def _validated_values(values: Sequence[float], label: str) -> tuple[float, ...]:

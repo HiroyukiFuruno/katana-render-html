@@ -150,7 +150,7 @@ html-performance-catalog-captures-owned output_root prior_observation='' prior_f
       test -s "$run_root/captures/catalog-stage90-captures.json"
 
 # stage90 manifestから84条件をproducerへ渡す。引数と閾値は固定元を維持する。
-html-performance-evidence-produce catalog_manifest max_conditions='' condition_id='' resume_batch='' capture_launch_env='':
+html-performance-evidence-produce catalog_manifest max_conditions='' condition_id='' resume_batch='' capture_launch_env='' reference_mode='fixed':
     @set -euo pipefail; \
       manifest={{quote(catalog_manifest)}}; \
       if [[ ! -f "$manifest" || -L "$manifest" ]]; then echo "catalog stage90 capture manifest is missing or not a regular file: $manifest" >&2; exit 2; fi; \
@@ -167,6 +167,9 @@ html-performance-evidence-produce catalog_manifest max_conditions='' condition_i
       condition_id={{quote(condition_id)}}; \
       resume_batch={{quote(resume_batch)}}; \
       capture_launch_env={{quote(capture_launch_env)}}; \
+      reference_mode={{quote(reference_mode)}}; \
+      if [[ "$reference_mode" == fixed ]]; then batch_args+=(--fixed-reference); \
+      elif [[ "$reference_mode" != paired ]]; then echo 'invalid performance reference mode' >&2; exit 2; fi; \
       if [[ -n "$max_conditions" ]]; then batch_args+=(--max-conditions "$max_conditions"); fi; \
       if [[ -n "$condition_id" ]]; then batch_args+=(--condition-id "$condition_id"); fi; \
       if [[ -n "$resume_batch" ]]; then batch_args+=(--resume-batch "$resume_batch"); fi; \

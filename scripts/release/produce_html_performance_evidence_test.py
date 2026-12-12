@@ -3880,6 +3880,24 @@ class WorkerAttemptContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "arm or pair index"):
             gate.evaluate_measurement_policy(result.reports, cast(gate.JsonObject, expected))
 
+    def test_fixed_reference_runs_only_the_candidate_workers(self) -> None:
+        candidate, binary, snapshot, arms, expected, row = self._condition_case()
+        payload = self._worker_report_sample(expected)
+        with patch.object(producer, "collect_worker_sample", return_value=(
+            payload, {"before": 0.0, "after": 0.0}, [],
+        )) as collect:
+            result = producer._collect_condition_worker_pairs(
+                folder=self.root / "candidate", row=row, expected=expected,
+                fixture=self.fixture, plan_path=self.plan, width=800, height=600,
+                viewport=self.viewport, builds={"candidate": candidate},
+                binaries={"candidate": binary}, arms=arms, root=self.root,
+                lifecycle=self.logs, lock=self.plan, snapshot=snapshot,
+                environment_sha="e" * 64, frozen_reference_candidate=True,
+            )
+        self.assertEqual(collect.call_count, 25)
+        self.assertEqual(result.actual_phase_records, 150)
+        self.assertEqual([record["arm"] for record in result.order], ["candidate"] * 5)
+
     def test_same_binary_control_rejects_different_workers_before_collection(self) -> None:
         candidate, binary, snapshot, arms, expected, row = self._condition_case()
         with patch.object(producer, "collect_worker_sample") as collect:

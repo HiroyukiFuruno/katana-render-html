@@ -42,6 +42,12 @@ def owner_workflow_supported() -> bool:
     return mac.workflow_scope_supported(OWNER_WORKFLOW, expected_sha256=OWNER_WORKFLOW_SHA256)
 
 
+def _memory_policy_versions() -> tuple[str, str]:
+    from html_performance_fixed_memory import POLICY_VERSION
+
+    return memory_policy.CURRENT_ACCEPTANCE_POLICY_VERSION, POLICY_VERSION
+
+
 def _validate_owner_pr(
     value: object, repository: str, number: int, *, merge_head: str | None = None,
 ) -> tuple[str, str]:
@@ -235,7 +241,7 @@ def valid(comment: object, repository: str, number: int, base: str, head: str,
             or login.lower() != owner.lower()
             or comment.get("author_association") != "OWNER"
             or value.get("schema") != SCHEMA or value.get("repository") != repository
-            or value.get("memory_policy_version") != memory_policy.CURRENT_ACCEPTANCE_POLICY_VERSION
+            or value.get("memory_policy_version") not in _memory_policy_versions()
             or type(value.get("pull_request")) is not int or value["pull_request"] != number
             or value.get("base_sha") != base or value.get("head_sha") != head
             or value.get("workflow_sha256") != workflow_sha or value.get("scope_sha256") != scope(workflow_sha)

@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from html_performance_paired_stats import PairedRegressionResult, evaluate_paired_regression
+from html_performance_independent_stats import evaluate_independent_regression
 
 LEGACY_POLICY_VERSION = "html-memory-v2"
 PREVIOUS_POLICY_VERSION = "html-memory-v3"
@@ -143,6 +144,7 @@ def evaluate_peak_phase(
     candidate_elapsed: Sequence[float],
     *,
     policy_version: str = POLICY_VERSION,
+    fixed_reference: bool = False,
 ) -> PeakPhaseResult:
     """Judge one phase; input provenance and cross-phase checks belong to the caller."""
     _check_policy_version(policy_version)
@@ -155,8 +157,9 @@ def evaluate_peak_phase(
     p95 = _delta(_p95(base_rss), _p95(cand_rss))
     maximum = _delta(max(base_rss), max(cand_rss))
     differences = (median, p95, maximum)
-    regression = evaluate_paired_regression(base_time, cand_time)
-    improvement = evaluate_paired_regression(cand_time, base_time)
+    compare = evaluate_independent_regression if fixed_reference else evaluate_paired_regression
+    regression = compare(base_time, cand_time)
+    improvement = compare(cand_time, base_time)
     base_median = statistics.median(base_time)
     speedup_ms = base_median - statistics.median(cand_time)
     speedup_ratio = speedup_ms / base_median if base_median > 0 else 0.0

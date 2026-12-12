@@ -3487,7 +3487,8 @@ def validate_attempt(bundle: Bundle, root: Path, attempt: JsonObject, *,
                      memory_assessment_sink: list[JsonObject] | None = None,
                      memory_exception_sink: list[JsonObject] | None = None,
                      memory_acceptance_sink: list[bool] | None = None,
-                     allow_memory_rejected: bool = False) -> JsonObject:
+                     allow_memory_rejected: bool = False,
+                     fixed_reference_rows: JsonObject | None = None) -> JsonObject:
     expected = bundle.json(attempt["expected"])
     result = bundle.json(attempt["result"])
     manifest = bundle.json(attempt["pairManifest"])
@@ -3683,7 +3684,18 @@ def validate_attempt(bundle: Bundle, root: Path, attempt: JsonObject, *,
                 and manifest.get("operation_evidence_ref") == expected["operationEvidenceRef"],
                 "catalog pair manifest condition/evidence differs")
     order, pins = _objects(manifest["order"], "pair order"), _objects(expected["reportPins"], "report pins")
-    require(len(order) == len(pins) == 10, "five paired runs required")
+    fixed_reference = manifest.get("measurement_status") == "fixedReference"
+    if fixed_reference:
+        from html_performance_frozen_projection import load_committed_reference, REFERENCE_SHA256
+
+        reference_pin = _object(expected.get("fixedReferenceRef"), "fixed reference pin")
+        require(reference_pin.get("sha256") == REFERENCE_SHA256, "fixed reference pin differs")
+        reference_file = bundle.file(reference_pin)
+        if fixed_reference_rows is None:
+            fixed_reference_rows = load_committed_reference(root, _text(bundle.manifest.get("head"), "bundle HEAD"),
+                                                            transported=reference_file, git_query=git_query)
+    require(fixed_reference == (fixed_reference_rows is not None), "fixed reference admission differs")
+    require(len(order) == len(pins) == (5 if fixed_reference else 10), "worker report count differs")
     non_comparable_fragment = non_comparable_baseline_fragment(expected)
     is_non_comparable = manifest.get("measurement_status") == "nonComparable"
     non_comparable_failure: JsonObject | None = None
@@ -3700,14 +3712,15 @@ def validate_attempt(bundle: Bundle, root: Path, attempt: JsonObject, *,
                 and non_comparable_failure.get("fragment") == non_comparable_fragment,
                 "non-comparable failure does not match its catalog condition")
     else:
-        require(result.get("comparisonStatus") == "paired",
-                "paired comparison status is missing")
+        require(result.get("comparisonStatus") == ("fixedReference" if fixed_reference else "paired"),
+                "measurement comparison status is missing")
     paths = []
     candidate_reports: list[JsonObject] = []
     for index in range(len(order)):
         row, pin = order[index], pins[index]
-        pair = index // 2
-        arm = ("baseline", "candidate")[index % 2] if pair % 2 == 0 else ("candidate", "baseline")[index % 2]
+        pair = index if fixed_reference else index // 2
+        arm = ("candidate" if fixed_reference else
+               ("baseline", "candidate")[index % 2] if pair % 2 == 0 else ("candidate", "baseline")[index % 2])
         raw_arm = expected_baseline if arm == "baseline" else arm
         binary_sha = _object(expected_arms[raw_arm], "expected arm")["binary_sha256"]
         require(row["arm"] == arm and type(row["pair_index"]) is int and row["pair_index"] == pair and row["executable_sha256"] == binary_sha, "pair order/binary differs")
@@ -3757,6 +3770,23 @@ def validate_attempt(bundle: Bundle, root: Path, attempt: JsonObject, *,
             require(type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 0.25, "quiet load limit exceeded")
         if not is_non_comparable or arm == "candidate":
             paths.append(path)
+    if fixed_reference_rows is not None:
+        from html_performance_frozen_projection import compare_candidate_reports
+        from html_performance_retention_evidence import read_retained_rss
+
+        require(catalog_expected is not None and not is_non_comparable, "fixed reference requires a catalog condition")
+        canonical = compare_candidate_reports(fixed_reference_rows, plan, expected, paths,
+                                              read_retained_rss(bundle, expected))
+        require(result.get("memoryPolicy") == canonical, "fixed reference policy differs from raw observations")
+        accepted = canonical.get("policyPass") is True
+        require(result.get("policy") == {"version": canonical["version"], "policyPass": accepted,
+                                        "phaseRecords": len(PHASES) * 25},
+                "fixed reference policy summary differs")
+        require(accepted or allow_memory_rejected, "fixed reference time or memory regression")
+        if memory_acceptance_sink is not None:
+            memory_acceptance_sink.append(accepted)
+        return _validated_attempt_summary(expected, source, "fixedReference", candidate_samples=25,
+                                          sample_records=25, phase_records=len(PHASES) * 25)
     if is_non_comparable:
         condition = _object(catalog_expected, "non-comparable catalog condition")
         condition_id = _text(condition.get("condition_id"), "non-comparable condition id")
@@ -4086,6 +4116,12 @@ def _verify_impl(directory: Path, root: Path, *, git_query: GitQuery | None = No
                                                 Path(_text(shared_before.get("root"), "source root")))
         assessments: list[JsonObject] | None = [] if memory_policy_version is not None else None
         exceptions: list[JsonObject] | None = [] if memory_policy_version is not None else None
+        fixed_rows: JsonObject | None = None
+        if first_expected.get("fixedReferenceRef") is not None:
+            from html_performance_frozen_projection import load_committed_reference
+
+            fixed_rows = load_committed_reference(root, head, transported=bundle.file(first_expected["fixedReferenceRef"]),
+                                                  git_query=git_query)
         if remote_context is None:
             values = [validate_attempt(bundle, root, attempt, git_query=git_query,
                                        validated_builds=None if is_v3 else validated_builds,
@@ -4093,7 +4129,7 @@ def _verify_impl(directory: Path, root: Path, *, git_query: GitQuery | None = No
                                        shared_source=None if is_v3 else shared_source,
                                        memory_policy_version=memory_policy_version,
                                        memory_assessment_sink=assessments,
-                                       memory_exception_sink=exceptions)
+                                       memory_exception_sink=exceptions, fixed_reference_rows=fixed_rows)
                       for attempt, is_v3 in zip(attempts, v3_rows, strict=True)]
         else:
             values = [validate_attempt(bundle, root, attempt, git_query=git_query,
@@ -4101,8 +4137,15 @@ def _verify_impl(directory: Path, root: Path, *, git_query: GitQuery | None = No
                                        remote_context=remote_context,
                                        memory_policy_version=memory_policy_version,
                                        memory_assessment_sink=assessments,
-                                       memory_exception_sink=exceptions) for attempt in attempts]
-        memory_summary = _catalog_memory_summary(bundle, attempts, assessments=assessments)
+                                       memory_exception_sink=exceptions, fixed_reference_rows=fixed_rows)
+                      for attempt in attempts]
+        if fixed_rows is None:
+            memory_summary = _catalog_memory_summary(bundle, attempts, assessments=assessments)
+        else:
+            from html_performance_fixed_memory import POLICY_VERSION
+
+            memory_summary = {"memoryPolicyVersion": POLICY_VERSION, "retainedMemoryConditions": 84,
+                              "fixedReferenceConditions": 84}
         if exceptions:
             memory_summary["memoryPolicyExceptions"] = exceptions
         from html_performance_host_load_validation import verify_catalog_host_load
@@ -4116,11 +4159,13 @@ def _verify_impl(directory: Path, root: Path, *, git_query: GitQuery | None = No
         }
         paired_conditions = sum(value.get("comparisonStatus") == "paired" for value in values)
         non_comparable_conditions = len(non_comparable_ids)
+        fixed_conditions = sum(value.get("comparisonStatus") == "fixedReference" for value in values)
         require(
-            (paired_conditions == 84 and non_comparable_conditions == 0)
-            or (paired_conditions == 72
+            (fixed_rows is not None and fixed_conditions == 84 and paired_conditions == non_comparable_conditions == 0)
+            or (fixed_rows is None and paired_conditions == 84 and non_comparable_conditions == 0)
+            or (fixed_rows is None and paired_conditions == 72
                 and non_comparable_ids == set(NON_COMPARABLE_BASELINE_FRAGMENT_FAILURES)),
-            "catalog performance requires 84 paired conditions or the exact 72/12 comparison set",
+            "catalog performance comparison coverage differs",
         )
         candidate_samples = sum(_integer(value.get("candidateSamples"),
                                           "candidate sample count") for value in values)
@@ -4691,8 +4736,14 @@ def _require_cli_memory_v5(result: JsonObject, *, reused: bool) -> None:
 
 
 def _require_cli_current_memory(result: JsonObject, *, reused: bool) -> None:
+    from html_performance_fixed_memory import POLICY_VERSION as FIXED_REFERENCE_VERSION
     from html_performance_memory_policy import CURRENT_ACCEPTANCE_POLICY_VERSION
 
+    if result.get("memoryPolicyVersion") == FIXED_REFERENCE_VERSION:
+        require(not reused and result.get("fixedReferenceConditions") == 84
+                and result.get("retainedMemoryConditions") == 84,
+                "HTML performance requires all 84 fixed reference memory conditions")
+        return
     _require_cli_retained_memory(result, CURRENT_ACCEPTANCE_POLICY_VERSION, reused=reused)
 
 
