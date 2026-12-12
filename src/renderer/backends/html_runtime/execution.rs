@@ -1,8 +1,8 @@
-use super::execution_watchdog::{self, Completion};
 use super::script::HtmlTryCatchScope;
 use super::types::HtmlRuntimeError;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /* WHY: Host scheduling on slower supported CPUs must not turn ordinary layout
@@ -13,7 +13,7 @@ const HOST_IO_TIMEOUT: Duration = Duration::from_secs(2);
 pub(super) struct ExecutionBudget {
     completion: mpsc::Sender<()>,
     timed_out: Arc<AtomicBool>,
-    timer: Completion,
+    timer: JoinHandle<()>,
 }
 
 impl ExecutionBudget {
@@ -29,7 +29,7 @@ impl ExecutionBudget {
         let terminate_execution = move || {
             isolate.terminate_execution();
         };
-        let timer = execution_watchdog::start(move || {
+        let timer = std::thread::spawn(move || {
             wait_for_timeout(
                 wait_for_completion,
                 host_io_active,
@@ -49,7 +49,7 @@ impl ExecutionBudget {
     pub(super) fn finish(self) -> Result<(), HtmlRuntimeError> {
         let _ = self.completion.send(());
         self.timer
-            .wait()
+            .join()
             .map_err(|_| HtmlRuntimeError::ExecutionTimeout)?;
         if self.timed_out.load(Ordering::SeqCst) {
             return Err(HtmlRuntimeError::ExecutionTimeout);
@@ -122,7 +122,7 @@ fn account_elapsed_budget(
 
 #[cfg(test)]
 mod tests {
-    use super::{Completion, ExecutionBudget, HtmlRuntimeError, wait_for_timeout};
+    use super::{ExecutionBudget, HtmlRuntimeError, wait_for_timeout};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, mpsc};
     use std::time::Duration;
@@ -137,10 +137,10 @@ mod tests {
         let budget = ExecutionBudget {
             completion,
             timed_out: Arc::new(AtomicBool::new(false)),
-            timer: Completion::Thread(std::thread::spawn(move || {
+            timer: std::thread::spawn(move || {
                 let _ = receiver.recv();
                 std::panic::resume_unwind(Box::new("watchdog failure"));
-            })),
+            }),
         };
 
         assert!(matches!(

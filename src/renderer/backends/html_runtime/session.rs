@@ -109,7 +109,7 @@ impl StaticHtmlRuntime {
         v8::scope!(let handle_scope, isolate);
         let context = v8::Context::new(handle_scope, Default::default());
         let context_scope = &mut v8::ContextScope::new(handle_scope, context);
-        super::execution_watchdog::with_worker(|| execute(context_scope, context))
+        execute(context_scope, context)
     }
 }
 
