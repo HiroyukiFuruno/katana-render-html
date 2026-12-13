@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { digestFileRecords, type FileRecord } from "katana-render-validation/native-build/file-records";
+import {
+  digestFileRecords,
+  type FileRecord,
+} from "katana-render-validation/native-build/file-records";
 import { collectRuntimeBundleToolFingerprint } from "katana-render-validation/native-build/runtime-bundle-tool-fingerprint";
 import type { CatalogCaptureProducerContext } from "./catalog-capture-producer-context";
 import { svgFontFixture } from "./catalog-font-test-fixtures";
@@ -10,6 +13,7 @@ import { type CatalogCase, loadFeatureCatalog, readExpectedState } from "./featu
 import { jsonResourceFiles, validateCatalogChromeCaptures } from "./fidelity-acceptance-cli";
 import { ImageComparisonSession } from "./image-comparison-session";
 import { sha256File } from "./reference-capture";
+import { ChromeExecutableValidation } from "./stage-score";
 import {
   assertCatalogCaptureIdentity,
   assertCatalogStage90ConditionPlan,
@@ -27,6 +31,28 @@ const CORETEXT_FIXTURE_AXIS_DEFAULT = 400;
 
 type JsonObject = { [key: string]: JsonValue };
 const producerTools = collectRuntimeBundleToolFingerprint(path.resolve("."));
+
+test("Chrome executable validation binds the expected digest and physical generation", () => {
+  const temporary = fs.mkdtempSync(path.resolve("tmp/chrome-executable-validation-"));
+  try {
+    const executable = path.join(temporary, "chrome");
+    const otherExecutable = path.join(temporary, "other-chrome");
+    fs.writeFileSync(executable, "browser");
+    fs.writeFileSync(otherExecutable, "another");
+    const digest = sha256File(executable);
+    const validation = new ChromeExecutableValidation();
+    validation.verify(executable, digest);
+    validation.verify(executable, digest);
+    expect(() => validation.verify(executable, "0".repeat(64))).toThrow("byte SHA differs");
+    expect(() => validation.verify(otherExecutable, digest)).toThrow("byte SHA differs");
+    validation.verifyUnchanged();
+    fs.renameSync(otherExecutable, executable);
+    expect(() => validation.verify(executable, digest)).toThrow("executable changed");
+    expect(() => validation.verifyUnchanged()).toThrow("executable changed");
+  } finally {
+    fs.rmSync(temporary, { recursive: true, force: true });
+  }
+});
 
 test("image comparison session rehashes rewritten files and isolates thresholds", () => {
   const temporary = fs.mkdtempSync(path.resolve("tmp/image-comparison-session-"));

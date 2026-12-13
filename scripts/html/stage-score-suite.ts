@@ -16,6 +16,7 @@ import {
   assertStrictHtml84ChromeReceipt,
   assertStrictHtml84KrrReceipt,
   assertStrictStage90Manifest,
+  ChromeExecutableValidation,
   type Html84ConditionIdentity,
   STAGE90_THRESHOLD,
   type StageViewport,
@@ -116,11 +117,21 @@ export function validateCatalogRawStage90Captures(
     throw new Error("catalog raw capture coverage is incomplete or duplicated");
   const nonces = new Set<string>();
   const comparisonSession = new ImageComparisonSession();
-  return plan.conditions.map((condition) => {
+  const executables = new ChromeExecutableValidation();
+  const results = plan.conditions.map((condition) => {
     const capture = byId.get(condition.conditionId);
     if (!capture) throw new Error(`catalog raw capture is missing: ${condition.conditionId}`);
-    return validateRawCaptureCondition(condition, capture, manifest, nonces, comparisonSession);
+    return validateRawCaptureCondition(
+      condition,
+      capture,
+      manifest,
+      nonces,
+      comparisonSession,
+      executables,
+    );
   });
+  executables.verifyUnchanged();
+  return results;
 }
 
 /** Diagnostic only: identifies captured conditions safe to re-use for the current run. */
@@ -275,6 +286,7 @@ function validateRawCaptureCondition(
   manifest: { [key: string]: JsonValue },
   nonces: Set<string>,
   comparisonSession: ImageComparisonSession,
+  executables?: ChromeExecutableValidation,
 ): CatalogRawStage90Result {
   assertRawCaptureTuple(condition, capture, manifest);
   const identity = rawCaptureIdentity(condition, manifest);
@@ -288,7 +300,12 @@ function validateRawCaptureCondition(
   nonces.add(krr.executionNonce);
   const chromeReceiptPath = text(capture.chromeReceiptPath, "Chrome receipt path");
   const chromeReceiptSha256 = sha(text(capture.chromeReceiptSha256, "Chrome receipt SHA"));
-  const chrome = assertStrictHtml84ChromeReceipt(chromeReceiptPath, chromeReceiptSha256, identity);
+  const chrome = assertStrictHtml84ChromeReceipt(
+    chromeReceiptPath,
+    chromeReceiptSha256,
+    identity,
+    executables,
+  );
   if (stableJson(krr.state) !== stableJson(chrome.state))
     throw new Error(`independent raw semantic state differs: ${condition.conditionId}`);
   assertCaptureBindings(capture, krr, chrome, condition.conditionId);

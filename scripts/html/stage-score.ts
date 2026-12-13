@@ -57,10 +57,40 @@ export function assertStrictHtml84KrrReceipt(
   };
 }
 
+export class ChromeExecutableValidation {
+  readonly #executables = new Map<string, { stamp: string; digest: string }>();
+
+  verify(file: string, expected: string): void {
+    const stamp = executableStamp(file);
+    const previous = this.#executables.get(file);
+    if (previous && previous.stamp !== stamp)
+      throw new Error("Chrome executable changed during receipt validation");
+    const digest = previous?.digest ?? sha256File(file);
+    if (executableStamp(file) !== stamp)
+      throw new Error("Chrome executable changed during receipt validation");
+    if (digest !== expected) throw new Error("Chrome executable byte SHA differs");
+    this.#executables.set(file, { stamp, digest });
+  }
+
+  verifyUnchanged(): void {
+    for (const [file, { stamp }] of this.#executables) {
+      if (executableStamp(file) !== stamp)
+        throw new Error("Chrome executable changed during receipt validation");
+    }
+  }
+}
+
+function executableStamp(file: string): string {
+  const stat = fs.lstatSync(file, { bigint: true });
+  if (!stat.isFile()) throw new Error("Chrome executable is not a regular file");
+  return [stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs].join(",");
+}
+
 export function assertStrictHtml84ChromeReceipt(
   receiptPathValue: string,
   receiptSha256: string,
   expected: Html84ConditionIdentity,
+  executableValidation = new ChromeExecutableValidation(),
 ): { capturePath: string; captureSha256: string; state: JsonValue } {
   const receiptPath = strictPath(receiptPathValue, "independent Chrome raw receipt");
   if (sha256File(receiptPath) !== receiptSha256) throw new Error("Chrome raw receipt SHA differs");
@@ -113,10 +143,10 @@ export function assertStrictHtml84ChromeReceipt(
     strictText(receipt.browserExecutablePath, "Chrome executable"),
     "Chrome executable",
   );
-  if (
-    sha256File(browserPath) !== strictText(receipt.browserExecutableSha256, "Chrome executable SHA")
-  )
-    throw new Error("Chrome executable byte SHA differs");
+  executableValidation.verify(
+    browserPath,
+    strictText(receipt.browserExecutableSha256, "Chrome executable SHA"),
+  );
   assertStrictReceiptResourceProvenance(receipt.resourceProvenance);
   assertStrictReceiptFontProvenance(receipt.fontProvenance);
   const capturePath = strictPath(
