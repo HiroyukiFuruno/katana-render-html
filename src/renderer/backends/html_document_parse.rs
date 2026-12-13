@@ -35,6 +35,7 @@ impl HtmlDocument {
             select_value_empty_overrides: Default::default(),
             next_node_id: 1,
             tree_revision: 0,
+            interactive_rules: Default::default(),
             prevalidated_image_events: HashMap::new(),
         };
         document.register_subtree(&document.document.clone());

@@ -45,6 +45,7 @@ pub(super) struct HtmlDocument {
     select_value_empty_overrides: std::collections::HashSet<u64>,
     next_node_id: u64,
     tree_revision: u64,
+    interactive_rules: super::html_css::InteractiveRulesCache,
     /* WHY: 生 URL は大きいため保持せず、作成者属性と独立した固定長キーで実使用量を抑える。 */
     prevalidated_image_events: HashMap<(usize, [u8; IMAGE_SOURCE_DIGEST_SIZE]), &'static str>,
 }
