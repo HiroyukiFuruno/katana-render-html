@@ -60,9 +60,18 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Set up Python
+        id: visual-python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
+          update-environment: false
+      # 描画の実行環境にセットアップ由来の動的ローダー上書きを持ち込まない。
+      - name: Add Python to the visual job PATH
+        env:
+          VISUAL_PYTHON: ${{ steps.visual-python.outputs.python-path }}
+        run: |
+          test "$("$VISUAL_PYTHON" --version)" = "Python $(cat .python-version)"
+          dirname "$VISUAL_PYTHON" >> "$GITHUB_PATH"
       - name: Fetch the fixed KRR HTML test fixtures
         env:
           GIT_TERMINAL_PROMPT: '0'

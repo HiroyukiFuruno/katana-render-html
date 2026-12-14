@@ -145,6 +145,8 @@ class ObserverWorkflowTest(unittest.TestCase):
         workflow = (root / ".github/workflows/html-native.yml").read_text(encoding="utf8")
         job = workflow_job(workflow, "visual-fidelity")
         self.assertIn("python-version-file: .python-version", job)
+        self.assertIn("update-environment: false", job)
+        self.assertIn("steps.visual-python.outputs.python-path", job)
         self.assertLess(job.index("actions/setup-python@"), job.index("just html-validation-script-tests"))
         steps = workflow_steps(job)
         by_name = {step.get("name"): step for step in steps}
