@@ -58,7 +58,7 @@ class ObserverWorkflowTest(unittest.TestCase):
         steps = workflow_steps(workflow_job(workflow, "paired-performance"))
         by_name = {step.get("name"): step for step in steps}
         test = by_name["Verify HTML performance evidence regressions"]
-        prerequisites = ("Install JavaScript dependencies and validation package", "Set up Python 3.13", "Install uv")
+        prerequisites = ("Install JavaScript dependencies and validation package", "Set up Python", "Install uv")
         for name in prerequisites:
             self.assertLess(steps.index(by_name[name]), steps.index(test))
         self.assertLess(steps.index(test), steps.index(by_name["Verify optional local HTML performance evidence"]))
@@ -83,7 +83,7 @@ class ObserverWorkflowTest(unittest.TestCase):
         self.assertEqual(imagemagick.get("if"), fallback)
         self.assertEqual(imagemagick["run"], "brew install imagemagick")
         self.assertNotIn("continue-on-error", observer)
-        self.assertLess(steps.index(by_name["Set up Python 3.13"]), steps.index(observer))
+        self.assertLess(steps.index(by_name["Set up Python"]), steps.index(observer))
         self.assertLess(steps.index(imagemagick), steps.index(by_name["Verify real interaction state"]))
         self.assertLess(steps.index(observer), steps.index(capture))
         self.assertLess(steps.index(observer), steps.index(precheck))
@@ -144,7 +144,8 @@ class ObserverWorkflowTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/html-native.yml").read_text(encoding="utf8")
         job = workflow_job(workflow, "visual-fidelity")
-        self.assertNotIn("actions/setup-python@", job)
+        self.assertIn("python-version-file: .python-version", job)
+        self.assertLess(job.index("actions/setup-python@"), job.index("just html-validation-script-tests"))
         steps = workflow_steps(job)
         by_name = {step.get("name"): step for step in steps}
         dependencies = by_name["Fetch locked Rust dependencies before validation"]

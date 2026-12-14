@@ -59,6 +59,10 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
       - name: Fetch the fixed KRR HTML test fixtures
         env:
           GIT_TERMINAL_PROMPT: '0'
@@ -179,6 +183,10 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
       - name: Record actual source HEAD
         id: source
         shell: bash
@@ -216,10 +224,6 @@ jobs:
         run: |
           bun scripts/runtime-bundles/parser-body-onload-generation.ts --check
           bun test --path-ignore-patterns 'tmp/**' ./scripts/runtime-bundles/parser-body-onload-generation.test.ts
-      - name: Set up Python 3.13
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13'
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -460,7 +464,12 @@ jobs:
       - name: Install JavaScript dependencies and validation package
         if: startsWith(github.head_ref, 'release/v')
         run: bun install --frozen-lockfile
-      - name: Set up Python 3.13
+      - name: Set up Python
+        if: startsWith(github.head_ref, 'release/v')
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - name: Install uv
         if: startsWith(github.head_ref, 'release/v')
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:

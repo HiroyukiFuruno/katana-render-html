@@ -26,7 +26,8 @@ BASE_PYTHON_ENV = "KRR_HTML_PERFORMANCE_BASE_PYTHON_SHA256"
 BASE_PYTHON_PATH_ENV = "KRR_HTML_PERFORMANCE_BASE_PYTHON_PATH"
 UV_ENV = "KRR_HTML_PERFORMANCE_UV_SHA256"
 UV_PATH_ENV = "KRR_HTML_PERFORMANCE_UV_PATH"
-VENV = ROOT / "tmp/html-performance-python-venv"
+PYTHON_VERSION = (ROOT / ".python-version").read_text(encoding="utf-8").strip()
+VENV = ROOT / f"tmp/html-performance-python-venv-{PYTHON_VERSION}"
 REQUIREMENTS = ROOT / "scripts/release/html-performance-requirements.lock"
 
 
@@ -85,6 +86,8 @@ def bootstrap(arguments: Sequence[str]) -> int:
     elif options.replay_launch_environment:
         environment = launch_environment.replay(ROOT, options.replay_launch_environment,
                                                 options.replay_launch_environment_sha256)
+    if ".".join(map(str, sys.version_info[:3])) != PYTHON_VERSION:
+        raise RuntimeError(f"HTML performance requires Python {PYTHON_VERSION}")
     uv_path = shutil.which("uv", path=environment.get("PATH", os.defpath))
     if uv_path is None:
         raise RuntimeError("uv executable unavailable")
