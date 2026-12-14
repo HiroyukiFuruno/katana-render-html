@@ -59,6 +59,10 @@ MAX_WORKER_LOAD = 0.25
 BATCH_WORK_BUDGET_SECONDS = 1_200.0
 
 
+class WorkerHostLoadExhausted(ValueError):
+    """CPU負荷で採用できる試行が得られなかった。"""
+
+
 class BatchBudgetExhausted(RuntimeError):
     """A bounded batch stopped before starting another measurement process."""
 
@@ -398,6 +402,13 @@ class ConditionWorkerCollection(NamedTuple):
     failures: list[gate.JsonObject]
     worker_attempt_pins: list[FilePin]
     actual_phase_records: int
+
+
+class CompletedWorkerPair(NamedTuple):
+    order: gate.JsonObject
+    report: FilePin
+    report_path: Path
+    attempts: tuple[FilePin, ...]
 
 
 class CapacityBinding(NamedTuple):
@@ -1024,6 +1035,7 @@ def write_transport_bundle(bundle: Path, head: str, refs: Sequence[FilePin],
 
 BATCH_RECEIPT_SCHEMA = "krr-html-performance-batch-receipt-v1"
 BATCH_RECEIPT_SCHEMA_V2 = "krr-html-performance-batch-receipt-v2"
+BATCH_RECEIPT_SCHEMA_V3 = "krr-html-performance-batch-receipt-v3"
 
 
 def _receipt_file_pin(value: object, label: str) -> FilePin:
@@ -1057,6 +1069,7 @@ def write_batch_receipt(
     bundle: Path,
     catalog_validation: FilePin | None = None,
     epoch_context: FilePin | None = None,
+    partial_condition: FilePin | None = None,
 ) -> FilePin:
     ordered_ids = list(condition_ids)
     complete_ids = list(complete_condition_ids)
@@ -1084,6 +1097,10 @@ def write_batch_receipt(
         receipt["catalogCaptureValidationRef"] = catalog_validation
     if epoch_context is not None:
         receipt["epochContextRef"] = epoch_context
+    if partial_condition is not None:
+        gate.require(catalog_validation is not None, "partial condition requires catalog validation")
+        receipt["schema"] = BATCH_RECEIPT_SCHEMA_V3
+        receipt["partialConditionRef"] = partial_condition
     return write_exclusive(output / "batch-receipt.json", receipt)
 
 
@@ -1162,8 +1179,11 @@ def load_closed_batch(
 ) -> tuple[gate.JsonObject, gate.Bundle, list[dict[str, FilePin]]]:
     receipt_path = batch / "batch-receipt.json"
     receipt = gate.read_json(receipt_path)
-    gate.require(receipt.get("schema") in (BATCH_RECEIPT_SCHEMA, BATCH_RECEIPT_SCHEMA_V2),
+    schema = receipt.get("schema")
+    gate.require(schema in (BATCH_RECEIPT_SCHEMA, BATCH_RECEIPT_SCHEMA_V2, BATCH_RECEIPT_SCHEMA_V3),
                  "unsupported HTML performance batch receipt")
+    gate.require(("partialConditionRef" in receipt) == (schema == BATCH_RECEIPT_SCHEMA_V3),
+                 "partial condition receipt field differs")
     gate.require(receipt.get("status") == "closed",
                  "HTML performance batch endpoint is not closed")
     gate.require(type(receipt.get("policyAccepted")) is bool,
@@ -1190,6 +1210,16 @@ def load_closed_batch(
     gate.require(len(complete_ids) == len(set(complete_ids))
                  and set(complete_ids) <= set(actual_ids),
                  "batch complete condition ids are invalid")
+    if schema == BATCH_RECEIPT_SCHEMA_V3:
+        partial_pin = _receipt_file_pin(receipt["partialConditionRef"], "partial condition")
+        partial = bundle.json(partial_pin)
+        gate.require(set(partial) == {"schema", "conditionId", "expected", "pairManifest"}
+                     and partial.get("schema") == "krr-html-performance-partial-condition-v1",
+                     "partial condition fields differ")
+        partial_id = gate._text(partial["conditionId"], "partial condition id")
+        gate.require(partial_id not in set(actual_ids), "partial condition was recorded as complete")
+        for key in ("expected", "pairManifest"):
+            bundle.file(_receipt_file_pin(partial[key], "partial condition " + key))
     attempts = _complete_batch_attempts(bundle, all_attempts, complete_ids)
     if memory_policy_version is not None:
         attempts = _reassessment_candidates(bundle, all_attempts)
@@ -1624,7 +1654,7 @@ def _resume_catalog_validation_pin(bundle: gate.Bundle, receipt: Mapping[str, ob
                                    empty_path: Path | None = None) -> FilePin:
     attempts = gate._objects(receipt.get("attempts"), "resume attempts")
     declared = receipt.get("catalogCaptureValidationRef")
-    if receipt.get("schema") == BATCH_RECEIPT_SCHEMA_V2:
+    if receipt.get("schema") in (BATCH_RECEIPT_SCHEMA_V2, BATCH_RECEIPT_SCHEMA_V3):
         pin = _receipt_file_pin(declared, "resume catalog validation")
         bundle.file(pin)
         for attempt in attempts:
@@ -2468,7 +2498,8 @@ def await_quiet(batch_deadline: float | None = None) -> host_load.Probe:
         _require_batch_budget(batch_deadline)
         if probe.before <= MAX_WORKER_LOAD:
             return probe
-        gate.require(time.monotonic() < quiet_deadline, "quiet load0.25 was not reached")
+        if time.monotonic() >= quiet_deadline:
+            raise WorkerHostLoadExhausted("quiet load0.25 was not reached")
         sleep_seconds = 5.0
         if batch_deadline is not None:
             sleep_seconds = min(sleep_seconds, max(0.0, batch_deadline - time.monotonic()))
@@ -2809,8 +2840,8 @@ def collect_worker_sample(
         if attempt == MAX_WORKER_ATTEMPTS:
             preserve_failure()
             if record.get("reason") == "host load observation unavailable":
-                raise ValueError("host CPU observation remained unavailable after three attempts")
-            raise ValueError("host load remained above limit after three attempts")
+                raise WorkerHostLoadExhausted("host CPU observation remained unavailable after three attempts")
+            raise WorkerHostLoadExhausted("host load remained above limit after three attempts")
     preserve_failure()
     raise ValueError("worker attempt loop ended without a sample")
 
@@ -3136,6 +3167,8 @@ def _collect_condition_worker_pairs(
     snapshot: FilePin, environment_sha: str, batch_deadline: float | None = None,
     capture_runtime_execution: bool = False, same_binary_control: bool = False,
     frozen_reference_candidate: bool = False,
+    resumed_pairs: Mapping[int, CompletedWorkerPair] | None = None,
+    on_completed_pair: Callable[[CompletedWorkerPair], None] | None = None,
 ) -> ConditionWorkerCollection:
     gate.require(not (frozen_reference_candidate and same_binary_control),
                  "a fixed-reference candidate cannot be used as a same-binary control")
@@ -3151,8 +3184,22 @@ def _collect_condition_worker_pairs(
     worker_attempt_pins: list[FilePin] = []
     baseline_failure: gate.JsonObject | None = None
     actual_phase_records = 0
+    gate.require(frozen_reference_candidate or (resumed_pairs is None and on_completed_pair is None),
+                 "partial worker pairs require a fixed reference")
+    gate.require(resumed_pairs is None or set(resumed_pairs) <= set(range(5)),
+                 "resumed worker pair outside condition")
     for pair in range(5):
         _require_batch_budget(batch_deadline)
+        if resumed_pairs is not None and pair in resumed_pairs:
+            resumed = resumed_pairs[pair]
+            order.append(resumed.order)
+            reports.append(resumed.report_path)
+            report_pins.append(resumed.report)
+            worker_attempt_pins.extend(resumed.attempts)
+            actual_phase_records += len(gate.PHASES) * 5
+            if on_completed_pair is not None:
+                on_completed_pair(resumed)
+            continue
         execution_order = (("candidate",) if frozen_reference_candidate else
                            ("baseline", "candidate") if pair % 2 == 0 else ("candidate", "baseline"))
         for arm in execution_order:
@@ -3253,8 +3300,44 @@ def _collect_condition_worker_pairs(
                 "output": str(report_path), "load_ratio_before": max(x["before"] for x in loads),
                 "load_ratio_after": max(x["after"] for x in loads),
                 "workerLoads": loads, "workerAttempts": worker_attempts})
+            if on_completed_pair is not None:
+                pins = tuple(cast(FilePin, attempt["attemptRecord"]) for attempt in worker_attempts)
+                on_completed_pair(CompletedWorkerPair(order[-1], report_pin, report_path, pins))
     return ConditionWorkerCollection(order, reports, report_pins, failures,
                                      worker_attempt_pins, actual_phase_records)
+
+
+def _resume_partial_worker_pairs(
+    bundle: gate.Bundle, receipt: gate.JsonObject, partial: gate.JsonObject,
+    current_expected: ExpectedPerformance, snapshot: FilePin,
+) -> dict[int, CompletedWorkerPair]:
+    expected = bundle.json(partial["expected"])
+    source_pair = gate._object(expected.get("sourcePair"), "partial condition source")
+    endpoints = gate._object(expected.get("endpointRefs"), "partial condition endpoints")
+    receipt_contexts = gate._object(receipt.get("contexts"), "resumed receipt endpoints")
+    receipt_source = gate._object(receipt.get("source"), "resumed receipt source")
+    for endpoint in ("before", "end"):
+        gate.require(bundle.json(endpoints[endpoint]) == bundle.json(receipt_contexts[endpoint])
+                     and bundle.json(source_pair[endpoint]) == bundle.json(receipt_source[endpoint]),
+                     "partial condition endpoints differ from resumed receipt")
+    gate.require(source_pair.get("snapshot") == snapshot and
+                 {key: value for key, value in expected.items()
+                  if key not in {"reportPins", "sourcePair", "endpointRefs"}} ==
+                 {key: value for key, value in current_expected.items() if key != "reportPins"},
+                 "partial condition measurement inputs differ")
+    manifest = bundle.json(partial["pairManifest"])
+    load_validation.verify_partial_worker_pairs(bundle, expected, manifest)
+    orders = gate._objects(manifest["order"], "partial pair order")
+    reports = gate._objects(expected["reportPins"], "partial reports")
+    saved: dict[int, CompletedWorkerPair] = {}
+    for order, value in zip(orders, reports, strict=True):
+        index = gate._integer(order["pair_index"], "partial pair index")
+        pin = _receipt_file_pin(value, "partial worker report")
+        attempts = tuple(_receipt_file_pin(attempt["attemptRecord"], "partial worker attempt")
+                         for attempt in gate._objects(order["workerAttempts"], "partial worker attempts"))
+        gate.require(index not in saved, "partial worker pair is repeated")
+        saved[index] = CompletedWorkerPair(order, pin, bundle.file(pin), attempts)
+    return saved
 
 
 def _condition_measurement_policy(
@@ -3988,6 +4071,18 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
     worker_attempt_pins: list[FilePin] = []
     retention_transport_pins: list[FilePin] = []
     retention_diagnostics: list[gate.JsonObject] = []
+    interrupted_condition: tuple[Path, ExpectedPerformance, gate.JsonObject, FilePin] | None = None
+    prior_partial_pin: FilePin | None = None
+    prior_partial: gate.JsonObject | None = None
+    if resumed_receipt is not None and "partialConditionRef" in resumed_receipt:
+        gate.require(fixed_reference and fixed_epoch is None,
+                     "partial condition requires original fixed-reference context")
+        if resumed_bundle is None:
+            raise ValueError("partial condition bundle is missing")
+        prior_partial_pin = _receipt_file_pin(resumed_receipt["partialConditionRef"], "partial condition")
+        prior_partial = resumed_bundle.json(prior_partial_pin)
+        gate.require(bool(measurement_rows) and prior_partial["conditionId"] ==
+                     _row_condition_id(measurement_rows[0]), "resume the interrupted condition first")
     for row in measurement_rows:
         try:
             _require_batch_budget(batch_deadline)
@@ -4004,6 +4099,14 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
         folder.mkdir()
         expected = planned[gate._text(row["folder_name"], "measurement folder")]
         viewport_value = expected["viewport"]
+        completed_pairs: list[CompletedWorkerPair] = []
+        resumed_pairs: dict[int, CompletedWorkerPair] | None = None
+        if prior_partial is not None:
+            if resumed_bundle is None or resumed_receipt is None:
+                raise ValueError("partial condition resume inputs are missing")
+            resumed_pairs = _resume_partial_worker_pairs(
+                resumed_bundle, resumed_receipt, prior_partial, expected, build_inputs.snapshot,
+            )
         try:
             collection = _collect_condition_worker_pairs(
                 folder=folder, row=row, expected=expected, fixture=fixture,
@@ -4013,9 +4116,28 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                 batch_deadline=batch_deadline,
                 capture_runtime_execution=fixed_epoch is not None,
                 frozen_reference_candidate=fixed_reference,
+                resumed_pairs=resumed_pairs,
+                on_completed_pair=completed_pairs.append
+                if batch_mode and fixed_reference and fixed_epoch is None else None,
             )
-        except BatchBudgetExhausted as error:
+        except (BatchBudgetExhausted, WorkerHostLoadExhausted) as error:
+            if isinstance(error, WorkerHostLoadExhausted) and not batch_mode:
+                raise
             worker_attempt_pins.extend(_worker_attempt_pins_in(folder))
+            if completed_pairs:
+                expected["reportPins"].extend(pair.report for pair in completed_pairs)
+                partial_order: gate.JsonObject = {
+                    "measurement_executed": True,
+                    "input_sha256": expected["fixture_sha256"],
+                    "environment_sha256": environment_sha,
+                    "platform": platform.platform(),
+                    "order": [pair.order for pair in completed_pairs],
+                    "measurement_status": "fixedReference",
+                }
+                partial_order.update(_catalog_pair_manifest_fields(
+                    plan_data, row["condition_id"], row["operation_evidence"]))
+                pair_manifest = write_exclusive(folder / "reports/partial-pair-manifest.json", partial_order)
+                interrupted_condition = (folder, expected, row, pair_manifest)
             batch_failure = error
             break
         except BaseException as error:
@@ -4024,6 +4146,8 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
             worker_attempt_pins.extend(_worker_attempt_pins_in(folder))
             batch_failure = error
             break
+        prior_partial_pin = None
+        prior_partial = None
         order = collection.order
         reports = collection.reports
         condition_failures = collection.failures
@@ -4198,6 +4322,22 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                      catalog_binary_refs.build_report_ref,
                      catalog_binary_refs.binary_ref,
                      catalog_binary_refs.current_build_report_ref))
+    partial_condition_pin = prior_partial_pin
+    if interrupted_condition is not None and all(flags.values()) and fixed_epoch is None:
+        partial_folder, partial_expected, partial_row, partial_manifest = interrupted_condition
+        partial_expected["sourcePair"] = {
+            "before": build_inputs.source_before, "end": source_end,
+            "approvedSourceRef": approved, "inputPins": [approved, build_inputs.capacity_input],
+            "approvedInventoryDigest": inventory_digest, "snapshot": build_inputs.snapshot,
+        }
+        partial_expected["endpointRefs"] = {"before": before_pin, "end": end_pin}
+        partial_expected_pin = write_exclusive(partial_folder / "partial-expected.json", partial_expected)
+        partial_condition_pin = write_exclusive(partial_folder / "partial-condition.json", {
+            "schema": "krr-html-performance-partial-condition-v1",
+            "conditionId": _row_condition_id(partial_row),
+            "expected": partial_expected_pin, "pairManifest": partial_manifest,
+        })
+        refs.extend([partial_condition_pin, partial_expected_pin, partial_manifest, *partial_expected["reportPins"]])
     for folder, expected, result, manifest_pin in expected_all:
         if fixed_epoch is None:
             expected["sourcePair"] = {"before": build_inputs.source_before, "end": source_end,
@@ -4338,6 +4478,7 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                     attempts=transport_attempts, bundle=bundle,
                     catalog_validation=catalog_capture_validation_pin,
                     epoch_context=fixed_context_pin,
+                    partial_condition=None if failed else partial_condition_pin,
                 )
             verified_result = _verify_and_seal_catalog_batch(
                 bundle, root, transport_attempts, complete_ids,

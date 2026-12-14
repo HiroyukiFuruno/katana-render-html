@@ -69,6 +69,25 @@ class RetainedRunsTest(unittest.TestCase):
             self.seal(replacement, "replacement")
         self.assertEqual(set(self.namespace.iterdir()), {candidate.parent, replacement.parent})
 
+    def test_closed_partial_pair_survives_without_any_completed_condition(self) -> None:
+        with retention.managed_output(self.root) as candidate:
+            checksum = self.seal(candidate, "partial")
+            receipt = candidate / "batch-receipt.json"
+            snapshot = gate.read_json(receipt)
+            partial = candidate / "partial-condition.json"
+            partial.write_text("{}")
+            snapshot.update({
+                "schema": "krr-html-performance-batch-receipt-v3",
+                "completeConditionIds": [],
+                "partialConditionRef": {"path": str(partial), "sha256": gate.sha256(partial)},
+            })
+            receipt.write_text(json.dumps(snapshot))
+        self.assertTrue(candidate.is_dir())
+        self.assertTrue(retention._sealed_candidate(candidate.parent, checksum))
+        self.assertFalse(retention._formal_candidate(candidate.parent))
+        partial.write_text('{"changed": true}')
+        self.assertFalse(retention._sealed_candidate(candidate.parent, checksum))
+
     def test_cleanup_preserves_reserved_proof_and_reclaims_unreserved_runs(self) -> None:
         with retention.managed_output(self.root) as output:
             self.seal(output, "reserved")

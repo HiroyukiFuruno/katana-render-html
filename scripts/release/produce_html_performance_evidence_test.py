@@ -4057,6 +4057,15 @@ class WorkerAttemptContractTest(unittest.TestCase):
         sleep.assert_called_once_with(5)
         self.assertEqual(producer.MAX_WORKER_LOAD, 0.25)
 
+    def test_quiet_window_timeout_is_resumable_host_load_failure(self) -> None:
+        busy = host_load.Probe(0.3, 1.0, 1.0, 0, cpu_times(30.0, 70.0))
+        with patch.object(host_load, "start", return_value=busy), \
+             patch.object(time, "monotonic", side_effect=[0.0, 901.0]), \
+             patch.object(time, "sleep") as sleep:
+            with self.assertRaisesRegex(producer.WorkerHostLoadExhausted, "quiet load0.25 was not reached"):
+                producer.await_quiet()
+        sleep.assert_not_called()
+
     def test_condition_checkpoint_is_nonfinal_and_exclusive(self) -> None:
         folder = self.root / "condition"
         checkpoint = producer.write_condition_checkpoint(

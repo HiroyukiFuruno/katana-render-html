@@ -91,6 +91,41 @@ class HostLoadValidationTest(unittest.TestCase):
     def test_complete_cpu_observations_are_accepted(self) -> None:
         self.verify()
 
+    def test_partial_pair_preserves_raw_worker_argv_and_cpu_contract(self) -> None:
+        order = self.order[0]
+        saved_report_path = "/original/candidate-0.json"
+        order.update({"arm": "candidate", "pair_index": 0, "output": saved_report_path})
+        for row in self.rows:
+            lifecycle = cast(gate.JsonObject, row["lifecycle"])
+            cast(list[str], lifecycle["argv"])[4] = saved_report_path
+            row["attemptRecord"] = {k: copy.deepcopy(v) for k, v in row.items() if k != "attemptRecord"}
+        report_pin = {"path": saved_report_path, "sha256": "a" * 64}
+        report: gate.JsonObject = {
+            "pair_index": 0, "measurement_executed": True, "sample_count": 5,
+            "samples": [{"sample": i} for i in range(5)],
+        }
+        expected = self.bundle.json("expected")
+        cast(gate.JsonObject, expected["catalogCondition"])["condition_id"] = "condition"
+        expected.update({"reportPins": [report_pin], "fixture_sha256": "input",
+                         "provenance": {"environment_sha256": "context"}})
+        manifest: gate.JsonObject = {
+            "order": self.order, "condition_id": "condition", "measurement_executed": True,
+            "measurement_status": "fixedReference", "input_sha256": "input",
+            "environment_sha256": "context",
+        }
+        original_json = self.bundle.json
+
+        def read(reference: object) -> gate.JsonObject:
+            return report if reference == report_pin else original_json(reference)
+
+        with patch.object(self.bundle, "json", side_effect=read), \
+                patch.object(gate, "_validate_report", return_value=("candidate", report["samples"])):
+            host.verify_partial_worker_pairs(self.bundle, expected, manifest)
+            order["output"] = "/relocated/candidate-0.json"
+            report_pin["path"] = order["output"]
+            with self.assertRaisesRegex(ValueError, "lifecycle/argv"):
+                host.verify_partial_worker_pairs(self.bundle, expected, manifest)
+
     def test_method_duration_and_accepted_load_are_not_mutable(self) -> None:
         for field, value in (("method", "unknown"), ("version", "7.2.1"),
                              ("sampleIntervalSeconds", 0.1), ("intervalBeforeSeconds", 0.998),

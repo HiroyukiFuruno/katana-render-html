@@ -47,14 +47,25 @@ def _sealed_candidate(run: Path, checksum: str) -> bool:
         return False
     try:
         receipt = gate.read_json(receipt_path)
-        if receipt.get("schema") not in {"krr-html-performance-batch-receipt-v1",
-                                        "krr-html-performance-batch-receipt-v2"} or receipt.get("status") != "closed":
+        schema = receipt.get("schema")
+        if schema not in {"krr-html-performance-batch-receipt-v1",
+                          "krr-html-performance-batch-receipt-v2",
+                          "krr-html-performance-batch-receipt-v3"} or receipt.get("status") != "closed":
             return False
         completed = gate._array(receipt.get("completeConditionIds"), "completed conditions")
         bundle = gate._object(receipt.get("bundle"), "batch bundle")
-    except ValueError:
+        if bundle != {"path": str(run / _MANIFEST), "sha256": checksum}:
+            return False
+        if schema == "krr-html-performance-batch-receipt-v3":
+            partial = gate._object(receipt.get("partialConditionRef"), "partial condition reference")
+            path = Path(gate._text(partial.get("path"), "partial condition path"))
+            digest = gate._text(partial.get("sha256"), "partial condition SHA")
+            # 閉じた試行が次回に使われるため、完了条件が0件でも実ファイルを保持する。
+            return (path.is_relative_to(run.parent) and _regular(path)
+                    and gate.sha256(path) == digest)
+    except (ValueError, OSError):
         return False
-    return bool(completed) and bundle == {"path": str(run / _MANIFEST), "sha256": checksum}
+    return bool(completed)
 
 
 def _formal_candidate(candidate: Path) -> bool:
