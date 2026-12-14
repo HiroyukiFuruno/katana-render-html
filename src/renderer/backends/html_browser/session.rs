@@ -190,6 +190,10 @@ mod shared_input_test_support {
 mod tests;
 
 #[cfg(test)]
+#[path = "session_refresh_tests.rs"]
+mod refresh_tests;
+
+#[cfg(test)]
 #[path = "session_scroll_metrics_tests.rs"]
 mod scroll_metrics_tests;
 

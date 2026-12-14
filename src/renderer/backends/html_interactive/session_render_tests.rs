@@ -18,3 +18,46 @@ fn opening_a_fragment_propagates_a_failure_during_the_first_layout() -> Result<(
     assert!(error.to_string().contains("first layout observer failed"));
     Ok(())
 }
+
+#[test]
+fn stale_frame_identity_falls_back_to_a_new_frame() -> Result<(), String> {
+    let mut session = solid_background_session()?;
+    let mut frame = session.take_frame().ok_or("initial frame missing")?;
+    frame.generation += 1;
+
+    assert!(
+        !session
+            .refresh_preserving_frame(&mut frame)
+            .map_err(test_error)?
+    );
+    assert_eq!(session.take_frame().map(|frame| frame.generation), Some(2));
+    Ok(())
+}
+
+#[test]
+fn refresh_with_unusable_rgba_backing_publishes_a_replacement() -> Result<(), String> {
+    let mut session = solid_background_session()?;
+    let mut frame = session.take_frame().ok_or("initial frame missing")?;
+    let pixel_bytes = frame.pixels.len();
+    frame.pixels.clear();
+
+    assert!(
+        !session
+            .refresh_preserving_frame(&mut frame)
+            .map_err(test_error)?
+    );
+    let replacement = session.take_frame().ok_or("replacement frame missing")?;
+    assert_eq!(replacement.pixels.len(), pixel_bytes);
+    assert_eq!(replacement.generation, 2);
+    Ok(())
+}
+
+fn solid_background_session() -> Result<HtmlInteractiveSession, String> {
+    let source = HtmlBrowserSource::new(
+        "<div style='width:120px;height:80px;background:#246'></div>",
+        "https://example.test/refresh.html",
+    )
+    .map_err(test_error)?;
+    let viewport = HtmlBrowserViewport::new(320, 200, 1.0).map_err(test_error)?;
+    HtmlInteractiveSession::start(source, viewport).map_err(test_error)
+}
