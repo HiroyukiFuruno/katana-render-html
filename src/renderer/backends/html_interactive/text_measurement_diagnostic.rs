@@ -121,6 +121,9 @@ pub(super) fn finish_layout_svg_trace(
     flow_after: (usize, usize),
     diagnostics: (TextMeasurementDiagnosticStats, SvgMeasurementStats),
 ) {
+    if started.is_none() {
+        return;
+    }
     let (text_stats, svg_stats) = diagnostics;
     let metrics =
         metrics::layout_svg_metrics(rendered, flow_before, flow_after, text_stats, svg_stats);
