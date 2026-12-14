@@ -271,11 +271,15 @@ class LocalHtmlPerformanceEvidenceTests(unittest.TestCase):
         ):
             self.assertEqual(steps[name].get("if"), expected)
         for name in (
+            "Verify the fixed performance measurement environment",
             "Measure all 84 catalog conditions against baseline",
             "Upload immutable paired evidence",
             "Attest immutable paired performance artifact",
         ):
             self.assertEqual(steps[name].get("if"), f"{performance_required} && ({expected})")
+        step_order = list(steps)
+        self.assertLess(step_order.index("Verify the fixed performance measurement environment"),
+                        step_order.index("Capture all 84 HTML catalog conditions"))
         self.assertIn("needs: [native, visual-fidelity, paired-performance]", layout.workflow_job(workflow, "preflight"))
 
     def test_merged_proof_reuses_the_exact_binding_and_host_policy(self) -> None:
