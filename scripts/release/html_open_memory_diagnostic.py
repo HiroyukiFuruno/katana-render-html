@@ -111,15 +111,16 @@ class OpenInteraction:
 
 
 def collect(binary: Path, fixture: Path, width: int, height: int, scale: float,
-            output: Path) -> None:
+            output: Path, *, warm_open: bool = False) -> None:
     gate.require(sys.platform == "darwin" and binary.is_file() and fixture.is_file(),
                  "diagnostic inputs unavailable")
     binary_hash, fixture_hash = gate.sha256(binary), gate.sha256(fixture)
     interaction = OpenInteraction()
+    mode = ["--observe-warm-open"] if warm_open else []
     lifecycle: list[Path] = []
     with tempfile.TemporaryDirectory(prefix="html-open-diagnostic-") as directory:
         result = producer._measurement_command(
-            [str(binary), str(fixture), str(width), str(height), str(scale)], role="worker",
+            [str(binary), *mode, str(fixture), str(width), str(height), str(scale)], role="worker",
             log_directory=Path(directory), cwd=Path.cwd(), env=dict(os.environ),
             lifecycle_sink=lifecycle.append, interaction=interaction,
         )
@@ -129,7 +130,8 @@ def collect(binary: Path, fixture: Path, width: int, height: int, scale: float,
                      "diagnostic worker cleanup failed")
         gate.require(gate.sha256(binary) == binary_hash and gate.sha256(fixture) == fixture_hash,
                      "diagnostic input changed")
-        summary = {"diagnosticOnly": True, "binarySha256": binary_hash,
+        summary = {"diagnosticOnly": True, "observedPhase": "warm_open" if warm_open else "cold_open",
+                   "binarySha256": binary_hash,
                    "fixtureSha256": fixture_hash, "viewport": [width, height, scale],
                    "beforeRss": interaction.samples[0], "afterRss": interaction.samples[1],
                    "beforeMallocRegions": interaction.regions[0],
@@ -150,9 +152,10 @@ def main() -> None:
     parser.add_argument("height", type=int)
     parser.add_argument("scale", type=float)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--warm-open", action="store_true")
     args = parser.parse_args()
     collect(args.binary.resolve(strict=True), args.fixture.resolve(strict=True), args.width,
-            args.height, args.scale, args.output)
+            args.height, args.scale, args.output, warm_open=args.warm_open)
 
 
 if __name__ == "__main__":

@@ -10,8 +10,7 @@ use url::Url;
 
 const DEFAULT_WIDTH: u32 = 1_280;
 const DEFAULT_HEIGHT: u32 = 900;
-const USAGE: &str =
-    "usage: html_open_memory_probe [--observe-close] INPUT.html [WIDTH] [HEIGHT] [SCALE]";
+const USAGE: &str = "usage: html_open_memory_probe [--observe-close|--observe-warm-open] INPUT.html [WIDTH] [HEIGHT] [SCALE]";
 
 type ProbeResult<T> = Result<T, Box<dyn Error>>;
 
@@ -35,6 +34,12 @@ fn run_with_io(
     let source = source_from_input(&options.input)?;
     let viewport = HtmlBrowserViewport::new(options.width, options.height, options.scale)?;
 
+    if options.observe_warm_open {
+        let mut cold = HtmlRuntime.open(source, viewport)?;
+        let warm = observe_second_open(&options.input, viewport, input, output);
+        return combine_results(warm, cold.close().map_err(Into::into));
+    }
+
     synchronize(input, output)?;
     let mut session = HtmlRuntime.open(source, viewport)?;
     close_after_acknowledgement(&mut session, synchronize(input, output))?;
@@ -43,6 +48,18 @@ fn run_with_io(
         synchronize(input, output)?;
     }
     Ok(())
+}
+
+fn observe_second_open(
+    path: &Path,
+    viewport: HtmlBrowserViewport,
+    input: &mut impl BufRead,
+    output: &mut impl Write,
+) -> ProbeResult<()> {
+    synchronize(input, output)?;
+    let source = source_from_input(path)?;
+    let mut warm = HtmlRuntime.open(source, viewport)?;
+    close_after_acknowledgement(&mut warm, synchronize(input, output))
 }
 
 fn source_from_input(input: &Path) -> ProbeResult<HtmlBrowserSource> {
@@ -91,6 +108,7 @@ struct ProbeOptions {
     height: u32,
     scale: f32,
     observe_close: bool,
+    observe_warm_open: bool,
 }
 
 impl ProbeOptions {
@@ -102,6 +120,10 @@ impl ProbeOptions {
         let observe_close = arguments
             .next_if(|value| value == "--observe-close")
             .is_some();
+        let observe_warm_open = !observe_close
+            && arguments
+                .next_if(|value| value == "--observe-warm-open")
+                .is_some();
         let input = arguments.next().map(PathBuf::from).ok_or(USAGE)?;
         let width = arguments
             .next()
@@ -120,6 +142,7 @@ impl ProbeOptions {
             height,
             scale,
             observe_close,
+            observe_warm_open,
         })
     }
 }
@@ -161,6 +184,17 @@ mod tests {
                 .to_string(),
             "bad close"
         );
+    }
+
+    #[test]
+    fn observes_before_and_after_the_second_open() {
+        let (_directory, path) = fixture();
+        let args = std::iter::once(OsString::from("--observe-warm-open")).chain(arguments(&path));
+        let mut output = Vec::new();
+
+        run_with_io(args, &mut Cursor::new(b"ACK\nACK\n"), &mut output).unwrap();
+
+        assert_eq!(output, b"READY\nREADY\n");
     }
 
     fn fixture() -> (TempDir, std::path::PathBuf) {
