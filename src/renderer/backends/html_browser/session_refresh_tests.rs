@@ -47,6 +47,7 @@ fn refresh_reuses_the_published_backing_and_forwards_pending_navigation() -> Res
     let frame = session.take_frame_update().ok_or("frame update missing")?;
     assert!(frame.generation > generation);
     assert_eq!(frame.pixels.as_ptr(), backing);
+    let generation = frame.generation;
     let navigation = session
         .take_navigation()
         .ok_or("navigation missing after refresh")?;
@@ -54,6 +55,11 @@ fn refresh_reuses_the_published_backing_and_forwards_pending_navigation() -> Res
         navigation.url.as_str(),
         "https://example.test/docs/linked.html"
     );
+    session.refresh_frame().map_err(|error| error.to_string())?;
+    let frame = session.take_frame_update().ok_or("frame update missing")?;
+    assert!(frame.generation > generation);
+    assert_eq!(frame.pixels.as_ptr(), backing);
+    assert!(session.take_navigation().is_none());
     Ok(())
 }
 
