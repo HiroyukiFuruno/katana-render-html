@@ -119,7 +119,24 @@ class RetainedRunsTest(unittest.TestCase):
             self.assertFalse((rejected.parent / retention._CANDIDATE).exists())
         with retention.managed_output(self.root) as replacement:
             self.seal(replacement, "replacement")
-        self.assertEqual(set(self.namespace.iterdir()), {replacement.parent})
+        self.assertEqual(set(self.namespace.iterdir()), {replacement.parent, rejected.parent})
+
+    def test_mixed_rejection_survives_a_newer_partial_candidate(self) -> None:
+        with retention.managed_output(self.root) as mixed:
+            self.seal(mixed, "mixed")
+            receipt = mixed / "batch-receipt.json"
+            data = json.loads(receipt.read_text())
+            data.update(schema="krr-html-performance-batch-receipt-v3",
+                        conditionIds=["condition", "failed"], policyAccepted=False,
+                        formalAccepted=False, attempts=[{"condition": "condition"}, {"condition": "failed"}],
+                        partialConditionRef={"path": "partial.json", "sha256": "a" * 64})
+            receipt.write_text(json.dumps(data))
+        proof = mixed / "bundle/bundle.json"
+        identity = proof.stat().st_ino
+        with retention.managed_output(self.root) as partial:
+            self.seal(partial, "partial")
+        self.assertEqual(proof.stat().st_ino, identity)
+        self.assertEqual(set(self.namespace.iterdir()), {mixed.parent, partial.parent})
 
     def test_cleanup_rejects_absent_or_invalid_protected_reference_before_removal(self) -> None:
         self.namespace.mkdir(parents=True)
