@@ -26,9 +26,18 @@ fn refresh_reuses_the_published_backing_and_forwards_pending_navigation() -> Res
     if let Some(frame) = interactive.take_frame() {
         session.latest_frame = Some(frame);
     }
-    let frame = session
-        .latest_frame()
+    let mut frame = session
+        .latest_frame
+        .take()
         .ok_or("frame missing before refresh")?;
+    // 同期時のコピーとは区別して、描画側が直接バッファを再利用することを確認する。
+    assert!(
+        interactive
+            .refresh_preserving_frame(&mut frame)
+            .map_err(|error| error.to_string())?
+    );
+    session.latest_frame = Some(frame);
+    let frame = session.latest_frame().ok_or("refreshed frame missing")?;
     let generation = frame.generation;
     let backing = frame.pixels.as_ptr();
     let _ = session.take_frame_update();
@@ -67,7 +76,16 @@ fn refresh_repopulates_an_absent_public_frame() -> Result<(), String> {
 
 fn start_session() -> Result<HtmlBrowserSession, String> {
     let source = HtmlBrowserSource::new(
-        "<a href='linked.html' style='display:block;width:80px;height:40px;background:#246'></a>",
+        r##"<a href="linked.html" style="display:block;width:80px;height:40px;background:#246"></a>
+        <svg xmlns="http://www.w3.org/2000/svg" width="120" height="40">
+          <defs><clipPath id="partial" clipPathUnits="objectBoundingBox">
+            <rect width="0.5" height="1"/>
+          </clipPath></defs>
+          <g clip-path="url(#partial)"><rect width="120" height="40" fill="#246"/></g>
+          <svg x="10" y="10" width="20" height="20" transform="translate(3 2) rotate(5 20 20)">
+            <rect width="20" height="20" fill="#e0e0e0" style="mix-blend-mode:multiply"/>
+          </svg>
+        </svg>"##,
         "https://example.test/docs/index.html",
     )
     .map_err(|error| error.to_string())?;
