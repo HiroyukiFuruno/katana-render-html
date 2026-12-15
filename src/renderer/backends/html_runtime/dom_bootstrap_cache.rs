@@ -14,6 +14,7 @@ mod eager {
         212, 229, 122, 239, 12, 110, 44, 29, 147, 194, 248, 43,
     ];
     static SOURCE_MATCHES: OnceLock<bool> = OnceLock::new();
+    static SOURCE_UTF16: OnceLock<Box<[u16]>> = OnceLock::new();
 
     pub(super) fn evaluate_cached(
         scope: &mut HtmlTryCatchScope<'_, '_, '_, '_>,
@@ -29,7 +30,9 @@ mod eager {
         }
         let budget = ExecutionBudget::start(scope);
         let result = (|| {
-            let source = v8::String::new(scope, DOM_BOOTSTRAP)
+            // 固定のスクリプトを開くたびにUTF-8から変換する必要はない。
+            let source_utf16 = SOURCE_UTF16.get_or_init(|| DOM_BOOTSTRAP.encode_utf16().collect());
+            let source = v8::String::new_from_two_byte(scope, source_utf16, Default::default())
                 .ok_or_else(evaluation::source_allocation_error)?;
             let name =
                 v8::String::new(scope, name).ok_or_else(evaluation::filename_allocation_error)?;

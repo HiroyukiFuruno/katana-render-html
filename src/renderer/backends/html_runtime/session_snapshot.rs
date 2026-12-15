@@ -137,9 +137,33 @@ impl StaticHtmlRuntimeSession {
 mod tests {
     use super::StaticHtmlRuntimeSession;
     use crate::private_v8 as v8;
+    use crate::renderer::backends::html_browser::HtmlBrowserSource;
+    use crate::renderer::backends::html_runtime::StaticHtmlRuntime;
     use crate::renderer::backends::html_runtime::types::HtmlRuntimeError;
     use katana_js_runtime::JsRuntime;
     use std::collections::HashMap;
+
+    #[test]
+    fn closing_scripted_runtime_disposes_its_v8_isolate() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let source = HtmlBrowserSource::new(
+            "<p id='state'></p><script>document.getElementById('state').textContent='ready';</script>",
+            "https://example.test/session.html",
+        )?;
+        let runtime = StaticHtmlRuntime.start_interactive(&source)?;
+        assert!(runtime.snapshot()?.contains(">ready</p>"));
+        let handle = runtime
+            .isolate
+            .as_ref()
+            .ok_or("script must create an isolate")?
+            .thread_safe_handle();
+        drop(runtime);
+        assert!(
+            !handle.terminate_execution(),
+            "closed runtime retained its isolate"
+        );
+        Ok(())
+    }
 
     #[test]
     fn snapshot_reports_unavailable_dom_state_when_bridge_slot_is_missing() {
