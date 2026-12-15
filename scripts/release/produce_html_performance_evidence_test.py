@@ -1028,6 +1028,21 @@ class TransportBundleUnitTests(unittest.TestCase):
                                                 source_paths={logical: payload})
 
     @unittest.skipUnless(platform.system() == "Darwin", "macOS clone contract")
+    def test_historical_clone_checks_the_source_pin_once(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            payload = root / "old-payload"
+            payload.write_bytes(b"original")
+            logical = str(root / "original-path")
+            checksum = gate.sha256(payload)
+            pin: typed_producer.FilePin = {"path": logical, "sha256": checksum}
+            with patch.object(producer, "_pinned_file", wraps=producer._pinned_file) as check:
+                producer.write_transport_bundle(root / "bundle", "a" * 40, [pin], [],
+                                                source_paths={logical: payload})
+            check.assert_called_once_with(payload, checksum)
+            self.assertEqual(gate.Bundle(root / "bundle").file(pin).read_bytes(), b"original")
+
+    @unittest.skipUnless(platform.system() == "Darwin", "macOS clone contract")
     def test_transport_clone_is_independent_and_keeps_source_stamp(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
@@ -1170,6 +1185,17 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
                          ["case-a"])
         with self.assertRaisesRegex(ValueError, "planned prefix"):
             producer._completed_batch_ids([], planned, planned[1:], measured)
+        self.assertEqual(producer._completed_batch_ids(
+            [], planned, planned[1:], measured, host_load_skipped_ids=frozenset({"case-a"}),
+        ), ["case-b"])
+        with self.assertRaisesRegex(ValueError, "not a planned prefix"):
+            producer._completed_batch_ids(
+                [], planned, planned[:1], measured, host_load_skipped_ids=frozenset({"case-a"}),
+            )
+        with self.assertRaisesRegex(ValueError, "skipped rows were not planned"):
+            producer._completed_batch_ids(
+                [], planned, planned[:1], measured, host_load_skipped_ids=frozenset({"other"}),
+            )
 
     def test_reassessment_candidates_require_complete_measurement_and_retention(self) -> None:
         attempts = [cast(dict[str, typed_producer.FilePin], {"expected": {"path": str(index)},
@@ -2062,6 +2088,7 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
                 batch, bundle_path, attempts, failure_seal = self._negative_receipt_fixture()
                 normal_seal = Mock()
                 with patch.object(gate, "validate_expected_builds", return_value={}), \
+                     patch.object(gate, "current_source", return_value={}), \
                      patch.object(gate, "validate_attempt", side_effect=failure):
                     with self.assertRaises(type(failure)) as raised:
                         producer._verify_and_seal_catalog_batch(
@@ -2146,7 +2173,7 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
 
     def test_partial_catalog_failure_validates_complete_prefix_then_seals_and_raises(self) -> None:
         batch, bundle_path = self.create_batch(
-            condition_ids=("case-a", "case-b"), complete_ids=(),
+            condition_ids=("case-a", "case-b", "case-c"), complete_ids=(),
             policy_accepted=False, seal_receipt=False,
         )
         bundle = gate.Bundle(bundle_path)
@@ -2165,7 +2192,7 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
                 batch, head="a" * 40, source_before=pins["source-before.json"],
                 source_end=pins["source-end.json"], context_before=pins["context-before.json"],
                 context_end=pins["context-end.json"], build_artifacts={}, build_pins=[],
-                condition_ids=("case-a", "case-b"), complete_condition_ids=("case-a",),
+                condition_ids=("case-a", "case-b", "case-c"), complete_condition_ids=("case-a", "case-b"),
                 policy_accepted=False, attempts=attempts, bundle=bundle_path,
             )
 
@@ -2180,6 +2207,7 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
 
         with patch.object(gate, "validate_expected_builds",
                           side_effect=validate_builds) as builds, \
+             patch.object(gate, "current_source", return_value={}) as source, \
              patch.object(gate, "validate_attempt",
                           side_effect=validate_attempt) as validate, \
              patch.object(gate, "committed_records", return_value={}) as records, \
@@ -2188,20 +2216,24 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
              patch("builtins.print"):
             with self.assertRaises(RuntimeError) as raised:
                 producer._verify_and_seal_catalog_batch(
-                    bundle_path, self.root, attempts, ("case-a",),
+                    bundle_path, self.root, attempts, ("case-a", "case-b"),
                     formal_ready=False, diagnostic=False, batch_failure=failure,
                     seal=seal, summary={"formalAccepted": False}, git_query=None,
                 )
 
         self.assertIs(raised.exception, failure)
-        self.assertEqual(events, ["build", "attempt", "host-load", "seal"])
+        self.assertEqual(events, ["build", "attempt", "attempt", "host-load", "seal"])
         builds.assert_called_once()
-        validate.assert_called_once()
+        self.assertEqual(validate.call_count, 2)
+        self.assertEqual(source.call_count, 2)
+        shared = validate.call_args_list[0].kwargs["shared_source"]
+        self.assertIsInstance(shared, gate.SharedCurrentSource)
+        self.assertIs(validate.call_args_list[1].kwargs["shared_source"], shared)
         records.assert_called_once_with(self.root, "a" * 40, git_query=None)
-        self.assertEqual(host_load_check.call_args.args[1], [attempts[0]])
+        self.assertEqual(host_load_check.call_args.args[1], attempts[:2])
         receipt = gate.read_json(batch / "batch-receipt.json")
-        self.assertEqual(receipt["conditionIds"], ["case-a", "case-b"])
-        self.assertEqual(receipt["completeConditionIds"], ["case-a"])
+        self.assertEqual(receipt["conditionIds"], ["case-a", "case-b", "case-c"])
+        self.assertEqual(receipt["completeConditionIds"], ["case-a", "case-b"])
         self.assertIs(receipt["formalAccepted"], False)
 
     def test_closed_batch_reader_reuses_only_complete_attempts(self) -> None:
@@ -2319,6 +2351,7 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
         attempts = cast(list[dict[str, typed_producer.FilePin]], receipt["attempts"])
         seal = Mock()
         with patch.object(gate, "validate_expected_builds", return_value={}), \
+             patch.object(gate, "current_source", return_value={}), \
              patch.object(gate, "validate_attempt", side_effect=ValueError("strict failure")) as validate:
             with self.assertRaisesRegex(ValueError, "strict failure"):
                 producer._verify_and_seal_catalog_batch(
@@ -2326,6 +2359,23 @@ class HtmlPerformanceBatchUnitTests(unittest.TestCase):
                     diagnostic=False, batch_failure=None, seal=seal, summary={}, git_query=None,
                 )
         validate.assert_called_once()
+        seal.assert_not_called()
+
+    def test_partial_catalog_rejects_source_drift_before_seal(self) -> None:
+        batch, bundle_path = self.create_batch(complete_ids=("case-a",))
+        receipt = gate.read_json(batch / "batch-receipt.json")
+        attempts = cast(list[dict[str, typed_producer.FilePin]], receipt["attempts"])
+        seal = Mock()
+        with patch.object(gate, "current_source", side_effect=[{}, {"changed": ("a", 1)}]) as source, \
+             patch.object(gate, "validate_expected_builds", return_value={}), \
+             patch.object(gate, "validate_attempt"), \
+             patch.object(producer, "_verify_completed_host_load"):
+            with self.assertRaisesRegex(ValueError, "source changed during batch validation"):
+                producer._verify_and_seal_catalog_batch(
+                    bundle_path, self.root, attempts, ("case-a",), formal_ready=False,
+                    diagnostic=False, batch_failure=None, seal=seal, summary={}, git_query=None,
+                )
+        self.assertEqual(source.call_count, 2)
         seal.assert_not_called()
 
     def test_closed_batch_rechecks_current_source_before_return(self) -> None:

@@ -1009,17 +1009,18 @@ def write_transport_bundle(bundle: Path, head: str, refs: Sequence[FilePin],
     destination_root = bundle if staging is None else staging / "bundle"
     if staging is not None and (bundle.exists() or bundle.is_symlink()):
         raise FileExistsError(bundle)
+    darwin = platform.system() == "Darwin"
     with _transport_output_directory(destination_root):
         for index, ref in enumerate(unique.values()):
             original = (source_paths or {}).get(ref["path"], Path(ref["path"]))
-            if source_paths is not None and ref["path"] in source_paths:
-                _pinned_file(original, ref["sha256"])
             relative = f"payload/{index}/{original.name}"
             destination = destination_root / relative
             destination.parent.mkdir(parents=True)
-            if platform.system() == "Darwin":
+            if darwin:
                 _clone_transport_file(original, destination, ref["sha256"])
             else:
+                if source_paths is not None and ref["path"] in source_paths:
+                    _pinned_file(original, ref["sha256"])
                 shutil.copyfile(original, destination)
             os.chmod(destination, stat.S_IMODE(original.stat().st_mode))
             transport_files.append({"originalPath": ref["path"], "relativePath": relative,
@@ -1462,11 +1463,20 @@ def _verify_and_seal_catalog_batch(
 
         current_bundle = gate.Bundle(bundle)
         validated_builds: Mapping[str, gate.JsonObject] | None = None
+        shared_source: gate.SharedCurrentSource | None = None
+        shared_before: gate.JsonObject | None = None
         if attempts and not diagnostic and epoch_origin is None:
             first_expected = current_bundle.json(attempts[0]["expected"])
             validated_builds = gate.validate_expected_builds(
                 current_bundle, root, first_expected, git_query=git_query,
             )
+            if complete_ids:
+                shared_before = current_bundle.json(gate.fixed_source_pair(first_expected)["before"])
+                shared_source = gate.SharedCurrentSource(
+                    root, gate._text(shared_before.get("head"), "source HEAD"),
+                    gate.current_source(root, shared_before, git_query=git_query),
+                    Path(gate._text(shared_before.get("root"), "source root")),
+                )
         complete = set(complete_ids)
         completed_attempts = []
         for attempt in attempts:
@@ -1478,10 +1488,14 @@ def _verify_and_seal_catalog_batch(
                 gate.validate_attempt(
                     current_bundle, root, dict(attempt), git_query=git_query,
                     validated_builds=validated_builds,
+                    shared_source=shared_source,
                     memory_policy_version=memory_policy.CURRENT_ACCEPTANCE_POLICY_VERSION,
                 )
                 completed_attempts.append(attempt)
         _verify_completed_host_load(current_bundle, root, completed_attempts, git_query=git_query)
+        if shared_source is not None and shared_before is not None:
+            gate.require(gate.current_source(root, shared_before, git_query=git_query) == shared_source.records,
+                         "source changed during batch validation")
         if batch_failure is not None:
             _seal_failed_batch(batch_failure, tracked_seal, summary)
         tracked_seal()
@@ -1510,8 +1524,13 @@ def _completed_batch_ids(
     resumed_ids: Iterable[str], planned_rows: Sequence[gate.JsonObject],
     completed_rows: Sequence[gate.JsonObject],
     results: Sequence[tuple[Path, ExpectedPerformance, gate.JsonObject, FilePin]],
+    *, host_load_skipped_ids: frozenset[str] = frozenset(),
 ) -> list[str]:
-    gate.require(list(completed_rows) == list(planned_rows[:len(completed_rows)]),
+    gate.require(host_load_skipped_ids <= {_row_condition_id(row) for row in planned_rows},
+                 "host-load skipped rows were not planned")
+    eligible_rows = [row for row in planned_rows
+                     if _row_condition_id(row) not in host_load_skipped_ids]
+    gate.require(list(completed_rows) == eligible_rows[:len(completed_rows)],
                  "batch completed rows are not a planned prefix")
     gate.require(len(completed_rows) == len(results),
                  "batch completed rows differ from measured results")
@@ -4067,6 +4086,7 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
     transport_attempts: list[dict[str, FilePin]] = list(resumed_attempts)
     expected_all: list[tuple[Path, ExpectedPerformance, gate.JsonObject, FilePin]] = []
     completed_rows: list[gate.JsonObject] = []
+    host_load_skipped_ids: set[str] = set()
     checkpoint_pins: list[FilePin] = []
     worker_attempt_pins: list[FilePin] = []
     retention_transport_pins: list[FilePin] = []
@@ -4123,7 +4143,8 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
         except (BatchBudgetExhausted, WorkerHostLoadExhausted) as error:
             if isinstance(error, WorkerHostLoadExhausted) and not batch_mode:
                 raise
-            worker_attempt_pins.extend(_worker_attempt_pins_in(folder))
+            observed_attempt_pins = _worker_attempt_pins_in(folder)
+            worker_attempt_pins.extend(observed_attempt_pins)
             if completed_pairs:
                 expected["reportPins"].extend(pair.report for pair in completed_pairs)
                 partial_order: gate.JsonObject = {
@@ -4139,6 +4160,12 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                 pair_manifest = write_exclusive(folder / "reports/partial-pair-manifest.json", partial_order)
                 interrupted_condition = (folder, expected, row, pair_manifest)
             batch_failure = error
+            if (isinstance(error, WorkerHostLoadExhausted) and batch_mode and fixed_reference
+                    and fixed_epoch is None and prior_partial is None and not completed_pairs
+                    and observed_attempt_pins):
+                # 確定済みグループがなければ、再開前検証を繰り返さず次の条件へ進む。
+                host_load_skipped_ids.add(_row_condition_id(row))
+                continue
             break
         except BaseException as error:
             if not batch_mode:
@@ -4421,6 +4448,7 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                      "batch attempts contain duplicate conditions")
         accepted_ids = set(_completed_batch_ids(
             resumed_accepted_ids, measurement_rows, completed_rows, expected_all,
+            host_load_skipped_ids=frozenset(host_load_skipped_ids),
         ))
         gate.require(accepted_ids <= set(attempt_ids), "batch complete conditions are missing from attempts")
         complete_ids = [condition_id for condition_id in attempt_ids if condition_id in accepted_ids]
