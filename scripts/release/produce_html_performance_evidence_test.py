@@ -187,6 +187,23 @@ class CatalogProducerOperationTest(unittest.TestCase):
         self.assertEqual(producer._select_batch_rows(rows, {"a"}, None), rows[1:])
         self.assertFalse(producer._batch_formal_acceptance(["a"], ["a"], True))
 
+    def test_condition_selector_resumes_saved_group_before_earlier_unmeasured_condition(self) -> None:
+        rows: list[gate.JsonObject] = [{"condition_id": value} for value in ("a", "b", "c")]
+        self.assertEqual(
+            producer._select_batch_rows(rows, {"c"}, 1, partial_condition_id="b"), [rows[1]],
+        )
+        self.assertEqual(
+            producer._select_batch_rows(rows, {"c"}, None, partial_condition_id="b"), [rows[1], rows[0]],
+        )
+        self.assertEqual(
+            producer._select_batch_rows(rows, {"c"}, None, ["a", "b"], partial_condition_id="b"),
+            [rows[1], rows[0]],
+        )
+        for partial, requested in (("b", ["a"]), ("c", None), ("absent", None)):
+            with self.subTest(partial=partial, requested=requested):
+                with self.assertRaisesRegex(ValueError, "resume the interrupted condition first"):
+                    producer._select_batch_rows(rows, {"c"}, None, requested, partial_condition_id=partial)
+
     def test_transport_orders_resumed_and_new_attempts_without_filling_gaps(self) -> None:
         catalog = ["a", "b", "c", "d"]
         attempts: list[dict[str, typed_producer.FilePin]] = [

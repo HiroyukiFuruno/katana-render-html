@@ -60,7 +60,7 @@ PRODUCER = "scripts/release/produce_html_performance_evidence.py"
 ADAPTER = "scripts/release/html_performance_host_load.py"
 FREEZE_HELPER = "scripts/release/html_performance_frozen_binary.py"
 # 固定基準では候補だけを起動し、各試行は従来と同じ共有排他とCPU観測を通す。
-HTML_OWNER_CPU_PRODUCER_SHA256 = "d3c22741f59d0483a8103633662ebcb72cb552a21e4b3fcf1493d2912b936c81"
+HTML_OWNER_CPU_PRODUCER_SHA256 = "a3640809c0af643c4ed075cb14c91ba281152a93d8e7c3618943df17a731d347"
 HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256 = frozenset({
     "a2490b9cc5402b9409920684fe6abb0e65bf819a569b06515863952b188cc791",
     "4d01a3f79f3e0583256d3f82e0bcbb1c2114fd34af7ad47a0e7c7d7fa060186d",

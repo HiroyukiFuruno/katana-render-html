@@ -1338,7 +1338,7 @@ def _checked_requested_ids(
 
 def _select_batch_rows(
     rows: Sequence[gate.JsonObject], completed_ids: set[str], limit: int | None,
-    condition_ids: Sequence[str] | None = None,
+    condition_ids: Sequence[str] | None = None, *, partial_condition_id: str | None = None,
 ) -> list[gate.JsonObject]:
     ids = [_row_condition_id(row) for row in rows]
     gate.require(len(ids) == len(set(ids)), "measurement condition ids are duplicated")
@@ -1353,6 +1353,11 @@ def _select_batch_rows(
     remaining = [row for row in rows
                  if _row_condition_id(row) not in completed_ids
                  and (selected is None or _row_condition_id(row) in selected)]
+    if partial_condition_id is not None:
+        matching = [index for index, row in enumerate(remaining)
+                    if _row_condition_id(row) == partial_condition_id]
+        gate.require(len(matching) == 1, "resume the interrupted condition first")
+        remaining.insert(0, remaining.pop(matching[0]))
     return remaining if limit is None else remaining[:limit]
 
 
@@ -3519,10 +3524,23 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
         resumed_ids = [_attempt_condition_id(resumed_bundle, attempt) for attempt in resumed_attempts]
         gate.require(len(resumed_ids) == len(set(resumed_ids)), "resumed condition ids are duplicated")
     resumed_id_set = set(resumed_ids)
+    prior_partial_pin: FilePin | None = None
+    prior_partial: gate.JsonObject | None = None
+    partial_condition_id: str | None = None
+    if resumed_receipt is not None and "partialConditionRef" in resumed_receipt:
+        gate.require(fixed_reference and fixed_epoch is None,
+                     "partial condition requires original fixed-reference context")
+        if resumed_bundle is None:
+            raise ValueError("partial condition bundle is missing")
+        prior_partial_pin = _receipt_file_pin(resumed_receipt["partialConditionRef"], "partial condition")
+        prior_partial = resumed_bundle.json(prior_partial_pin)
+        partial_condition_id = gate._text(prior_partial.get("conditionId"), "partial condition id")
     catalog_rows: list[gate.JsonObject] = [
         {"condition_id": condition["condition_id"]} for condition in catalog_conditions or []
     ]
-    selected_ids = [_row_condition_id(row) for row in _select_batch_rows(catalog_rows, resumed_id_set, max_conditions, condition_ids)]
+    selected_ids = [_row_condition_id(row) for row in _select_batch_rows(
+        catalog_rows, resumed_id_set, max_conditions, condition_ids, partial_condition_id=partial_condition_id,
+    )]
     batch_deadline = _batch_deadline(batch_started, batch_mode, len(selected_ids))
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
     # 生成済みJSとsourceの同期が未確認のcandidateをビルド・計測しない。
@@ -3847,7 +3865,10 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
     gate.require(len(all_condition_ids) == len(set(all_condition_ids)),
                  "measurement condition ids are duplicated")
     if catalog_conditions is not None:
-        measurement_rows = _select_batch_rows(all_measurement_rows, resumed_id_set, max_conditions, condition_ids)
+        measurement_rows = _select_batch_rows(
+            all_measurement_rows, resumed_id_set, max_conditions, condition_ids,
+            partial_condition_id=partial_condition_id,
+        )
         gate.require([_row_condition_id(row) for row in measurement_rows] == selected_ids,
                      "batch selection changed")
     font_probe_input_paths: list[Path] = []
@@ -4092,17 +4113,6 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
     retention_transport_pins: list[FilePin] = []
     retention_diagnostics: list[gate.JsonObject] = []
     interrupted_condition: tuple[Path, ExpectedPerformance, gate.JsonObject, FilePin] | None = None
-    prior_partial_pin: FilePin | None = None
-    prior_partial: gate.JsonObject | None = None
-    if resumed_receipt is not None and "partialConditionRef" in resumed_receipt:
-        gate.require(fixed_reference and fixed_epoch is None,
-                     "partial condition requires original fixed-reference context")
-        if resumed_bundle is None:
-            raise ValueError("partial condition bundle is missing")
-        prior_partial_pin = _receipt_file_pin(resumed_receipt["partialConditionRef"], "partial condition")
-        prior_partial = resumed_bundle.json(prior_partial_pin)
-        gate.require(bool(measurement_rows) and prior_partial["conditionId"] ==
-                     _row_condition_id(measurement_rows[0]), "resume the interrupted condition first")
     for row in measurement_rows:
         try:
             _require_batch_budget(batch_deadline)
