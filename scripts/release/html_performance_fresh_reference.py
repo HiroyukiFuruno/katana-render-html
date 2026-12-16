@@ -9,6 +9,8 @@ import verify_html_performance_evidence as gate
 
 def require_fresh_source_inputs(bundle: gate.Bundle, expected: gate.JsonObject,
                                 proof: gate.JsonObject) -> None:
+    gate.require(proof.get("referenceRole") == "fresh-history-source",
+                 "fresh reference build role differs")
     endpoints = gate._object(expected.get("endpointRefs"), "reference endpoint refs")
     context = bundle.json(endpoints.get("before"))
     rows = gate._objects(context.get("inputs"), "reference context inputs")

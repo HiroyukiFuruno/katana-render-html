@@ -3281,7 +3281,7 @@ class PerformanceEvidenceTest(unittest.TestCase):
                     bundle, self.root, ref, self.head, historical=selection,
                 )
             admit.assert_called_once_with(self.root)
-            select.assert_called_once_with(self.root, selection)
+            select.assert_called_once_with(self.root, selection, git_query=None)
 
             admit.reset_mock()
             admit.return_value = (b"wrong current owner lock", "e" * 64)
@@ -3327,7 +3327,8 @@ class PerformanceEvidenceTest(unittest.TestCase):
     def test_fresh_reference_source_proof_inputs_are_bound_to_measurement_context(self) -> None:
         fields = ("controllerSourceBeforeRef", "selectedSourceProofRef", "sourceBeforeRef", "sourceSnapshotRef")
         pins = [self.add_file(f"/fresh/{field}.json", f"fresh/{field}.json", {"field": field}) for field in fields]
-        proof: JsonObject = dict(zip(fields, pins, strict=True))
+        source_pins: JsonObject = dict(zip(fields, pins, strict=True))
+        proof: JsonObject = {**source_pins, "referenceRole": "fresh-history-source"}
         context = self.add_file("/fresh/context.json", "fresh/context.json", {
             "inputs": [{**pin, "exists": True} for pin in pins]})
         self.save_transport()
@@ -3335,6 +3336,9 @@ class PerformanceEvidenceTest(unittest.TestCase):
                                 "sourcePair": {"before": pins[0]}, "endpointRefs": {"before": context}}
         bundle = gate.Bundle(self.bundle)
         fresh_reference.require_fresh_source_inputs(bundle, expected, proof)
+        for invalid_role in (source_pins, {**source_pins, "referenceRole": "candidate"}):
+            with self.assertRaisesRegex(ValueError, "fresh reference build role differs"):
+                fresh_reference.require_fresh_source_inputs(bundle, expected, invalid_role)
         wrong = dict(proof)
         wrong["sourceSnapshotRef"] = pins[2]
         with self.assertRaisesRegex(ValueError, "role declarations differ"):
