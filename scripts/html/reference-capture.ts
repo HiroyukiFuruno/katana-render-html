@@ -214,14 +214,8 @@ export async function waitForAssets(
   assertNoFailedAssets(failedResponses);
 }
 
-function identify(pathname: string): ImageSize {
-  const result = spawnSync("magick", ["identify", "-format", "%w %h", pathname]);
-  if (result.status !== 0) throw new Error(`ImageMagick identify failed for ${pathname}`);
-  const dimensions = new TextDecoder()
-    .decode(result.stdout ?? new Uint8Array())
-    .trim()
-    .split(/\s+/)
-    .map(Number);
+function parseImageSize(output: string, pathname: string): ImageSize {
+  const dimensions = output.trim().split(/\s+/).map(Number);
   const width = dimensions.at(0);
   const height = dimensions.at(1);
   if (
@@ -233,6 +227,22 @@ function identify(pathname: string): ImageSize {
     throw new Error(`Invalid image dimensions for ${pathname}`);
   }
   return { width, height };
+}
+
+function identifyPair(left: string, right: string): [ImageSize, ImageSize] {
+  const result = spawnSync("magick", ["identify", "-format", "%w %h\n", left, right]);
+  if (result.status !== 0) throw new Error(`ImageMagick identify failed for ${left} or ${right}`);
+  const rows = new TextDecoder().decode(result.stdout ?? new Uint8Array()).trim().split("\n");
+  const [first, second] = rows;
+  if (rows.length === 2 && first !== undefined && second !== undefined) {
+    return [parseImageSize(first, left), parseImageSize(second, right)];
+  }
+  const identify = (pathname: string): ImageSize => {
+    const single = spawnSync("magick", ["identify", "-format", "%w %h", pathname]);
+    if (single.status !== 0) throw new Error(`ImageMagick identify failed for ${pathname}`);
+    return parseImageSize(new TextDecoder().decode(single.stdout ?? new Uint8Array()), pathname);
+  };
+  return [identify(left), identify(right)];
 }
 
 function compare(metric: string, left: string, right: string): number {
@@ -383,8 +393,7 @@ export async function runWithCaptureBrowser(
 }
 
 export function compareImages(chromePath: string, krrPath: string, minScore: number): ScoreReport {
-  const capturedSize = identify(chromePath);
-  const krrSize = identify(krrPath);
+  const [capturedSize, krrSize] = identifyPair(chromePath, krrPath);
   if (capturedSize.width !== krrSize.width || capturedSize.height !== krrSize.height) {
     throw new Error(
       `PNG dimensions differ: Chrome ${capturedSize.width}x${capturedSize.height}, KRR ${krrSize.width}x${krrSize.height}`,
