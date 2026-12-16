@@ -83,7 +83,8 @@ impl HtmlDocument {
         viewport_width: f32,
         state: ProjectionState<'_>,
     ) -> InteractiveDocumentProjection {
-        let css = StaticCss::for_interactive_document_with_styles_at_width(
+        let css = StaticCss::with_interactive_rules(
+            &self.interactive_rules,
             &self.document,
             external_stylesheets,
             viewport_width,

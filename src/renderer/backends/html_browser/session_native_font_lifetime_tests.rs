@@ -1,6 +1,7 @@
-use crate::markdown::diagram_js_runtime::{DiagramRuntimeScript, DiagramV8Runtime};
 use crate::system::ProcessService;
 use crate::{HtmlBrowserSource, HtmlBrowserViewport, HtmlRuntime};
+use katana_diagram_bridge::DiagramV8Runtime;
+use katana_js_runtime::DiagramRuntimeScript;
 use std::error::Error;
 
 const CHILD_ENV: &str = "KRR_NATIVE_FONT_LIFETIME_TEST_CHILD";

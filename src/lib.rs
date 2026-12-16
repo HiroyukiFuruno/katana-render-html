@@ -6,7 +6,7 @@
 extern crate self as markup5ever_rcdom;
 extern crate self as resvg;
 
-pub(crate) use katana_diagram_bridge::private_v8;
+pub(crate) use katana_js_runtime::private_v8;
 pub use katana_svg_engine::{render, render_node, tiny_skia, usvg};
 
 pub mod html_dom;

@@ -1,5 +1,4 @@
 use super::{ScriptlessDocument, StaticHtmlRuntime};
-use crate::markdown::diagram_js_runtime::DiagramV8Runtime;
 use crate::private_v8 as v8;
 use crate::renderer::backends::html_subresources::HtmlSubresourceLoader;
 
@@ -7,6 +6,7 @@ use super::super::dom_state::{HtmlDomBridgeState, LayoutMetricWithIntersection};
 use super::super::script::{evaluate, install_dom_bridge, update_location};
 use super::super::types::HtmlRuntimeError;
 use super::session_interaction::set_focused_element;
+use katana_js_runtime::JsRuntime;
 
 pub(super) struct ScriptlessObserver {
     pub(super) document_url: String,
@@ -103,7 +103,7 @@ impl ObserverJavascript {
         resource_loader: HtmlSubresourceLoader,
         document_url: &str,
     ) -> Result<Self, HtmlRuntimeError> {
-        DiagramV8Runtime::ensure_initialized();
+        JsRuntime::initialize();
         let mut isolate = v8::Isolate::new(Default::default());
         isolate.set_slot(HtmlDomBridgeState::with_observed_document(
             ScriptlessDocument::clone(document),

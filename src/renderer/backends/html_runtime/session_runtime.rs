@@ -1,4 +1,3 @@
-use crate::markdown::diagram_js_runtime::DiagramV8Runtime;
 use crate::private_v8 as v8;
 #[cfg(test)]
 use crate::renderer::backends::html_browser::HtmlBrowserSource;
@@ -7,6 +6,7 @@ use crate::renderer::backends::html_debug_trace::HtmlDebugTrace;
 use crate::renderer::backends::html_document::{HtmlDocument, HtmlDocumentScript};
 use crate::renderer::backends::html_runtime::dom_state::HtmlDomBridgeState;
 use crate::renderer::backends::html_runtime::types::HtmlRuntimeError;
+use katana_js_runtime::JsRuntime;
 use markup5ever_rcdom::{Handle, NodeData};
 use std::collections::HashMap;
 
@@ -38,7 +38,7 @@ impl StaticHtmlRuntime {
         let body_onload_script_index = document.body_onload_script_index();
         let body_onload_source = document.body_onload_source().map(str::to_owned);
 
-        DiagramV8Runtime::ensure_initialized();
+        JsRuntime::initialize();
         let mut isolate = v8::Isolate::new(Default::default());
         isolate.set_slot(HtmlDomBridgeState::new(document));
 
@@ -84,7 +84,7 @@ fn contains_lifecycle_handler(node: &Handle) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiagramV8Runtime, HtmlDocument, StaticHtmlRuntime};
+    use super::{HtmlDocument, JsRuntime, StaticHtmlRuntime};
     use crate::private_v8 as v8;
     use crate::renderer::backends::HtmlBrowserSource;
     use crate::renderer::backends::html_runtime::types::HtmlRuntimeError;
@@ -390,7 +390,7 @@ mod tests {
 
     #[test]
     fn script_context_setup_rejects_invalid_document_urls_in_both_modes() {
-        DiagramV8Runtime::ensure_initialized();
+        JsRuntime::initialize();
         let mut static_isolate = v8::Isolate::new(Default::default());
         let static_result = StaticHtmlRuntime::execute_inline_scripts(
             &mut static_isolate,

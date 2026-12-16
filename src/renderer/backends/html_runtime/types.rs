@@ -40,6 +40,14 @@ mod tests {
             "HTML subresource error: blocked style.css"
         );
     }
+
+    #[test]
+    fn external_script_error_preserves_source() {
+        assert_eq!(
+            HtmlRuntimeError::ExternalScript("main.js".to_string()).to_string(),
+            "external script is not supported: main.js"
+        );
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

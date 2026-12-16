@@ -152,14 +152,25 @@ impl HtmlInteractiveSession {
         svg: &str,
         generated_clip_provenance: &crate::markdown::svg_rasterize::GeneratedClipProvenance,
         generated_html_text_provenance: &crate::markdown::svg_rasterize::GeneratedHtmlTextProvenance,
+        backing: Option<Vec<u8>>,
     ) -> Result<Vec<u8>, HtmlBrowserError> {
         let started = self.trace.start();
-        let raster = SvgRasterizeOps::rasterize_html_svg_with_text_provenance(
-            svg,
-            1.0,
-            generated_clip_provenance,
-            generated_html_text_provenance,
-        )
+        let raster = match backing {
+            Some(pixels) => SvgRasterizeOps::rasterize_html_svg_reusing_rgba(
+                svg,
+                1.0,
+                generated_clip_provenance,
+                generated_html_text_provenance,
+                (self.viewport.width, self.viewport.height),
+                pixels,
+            ),
+            None => SvgRasterizeOps::rasterize_html_svg_with_text_provenance(
+                svg,
+                1.0,
+                generated_clip_provenance,
+                generated_html_text_provenance,
+            ),
+        }
         .map_err(|error| runtime_failure(error.to_string()))?;
         self.validate_raster_dimensions(raster.width, raster.height)?;
         self.trace.finish(
@@ -178,6 +189,7 @@ impl HtmlInteractiveSession {
             svg,
             &crate::markdown::svg_rasterize::GeneratedClipProvenance::default(),
             &crate::markdown::svg_rasterize::GeneratedHtmlTextProvenance::default(),
+            None,
         )
     }
 }

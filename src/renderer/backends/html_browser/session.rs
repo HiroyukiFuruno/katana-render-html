@@ -97,7 +97,18 @@ impl HtmlBrowserSession {
             .interactive
             .as_mut()
             .ok_or(HtmlBrowserError::RuntimeNotStarted)?;
-        interactive.refresh_frame()?;
+        if let Some(frame) = self.latest_frame.as_mut() {
+            if interactive.refresh_preserving_frame(frame)? {
+                self.latest_scroll_metrics = interactive.latest_scroll_metrics().copied();
+                self.frame_update_pending = true;
+                if let Some(navigation) = interactive.take_navigation() {
+                    self.pending_navigation = Some(navigation);
+                }
+                return Ok(());
+            }
+        } else {
+            interactive.refresh_frame()?;
+        }
         self.sync_interactive_state()
     }
 
@@ -179,6 +190,10 @@ mod shared_input_test_support {
 mod tests;
 
 #[cfg(test)]
+#[path = "session_refresh_tests.rs"]
+mod refresh_tests;
+
+#[cfg(test)]
 #[path = "session_scroll_metrics_tests.rs"]
 mod scroll_metrics_tests;
 
@@ -233,3 +248,7 @@ mod frame_reuse_tests;
 #[cfg(test)]
 #[path = "session_resize_failure_tests.rs"]
 mod resize_failure_tests;
+
+#[cfg(test)]
+#[path = "session_resize_backing_tests.rs"]
+mod resize_backing_tests;

@@ -176,6 +176,7 @@ mod tests {
     use crate::renderer::backends::html_document::HtmlDocument;
     use crate::renderer::backends::html_runtime::StaticHtmlRuntime;
     use crate::renderer::backends::html_subresources::HtmlSubresourceLoader;
+    use crate::renderer::backends::html_subresources::tests::support::warning_count;
 
     fn must_result<T, E: std::fmt::Display>(result: Result<T, E>) -> T {
         assert!(result.is_ok());
@@ -340,5 +341,22 @@ mod tests {
         for_each_image_node(&mut document, |node| {
             assert_eq!(attribute(node, PREVALIDATED_IMAGE_EVENT_ATTRIBUTE), None);
         });
+    }
+
+    #[test]
+    fn failed_stylesheet_load_emits_a_warning_and_continues() {
+        let source = must_result(HtmlBrowserSource::new(
+            r#"<link rel="stylesheet" href="data:text/css,%FF"><p>Visible</p>"#,
+            "https://example.test/index.html",
+        ));
+        let loader = HtmlSubresourceLoader::new(&source);
+        let mut document = HtmlDocument::parse(&source.raw_html);
+
+        let warnings = warning_count(|| {
+            let resources = load_document_resources(&loader, &mut document);
+            assert!(resources.stylesheets.is_empty());
+        });
+
+        assert!(warnings >= 1);
     }
 }

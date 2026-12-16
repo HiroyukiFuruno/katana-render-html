@@ -37,7 +37,7 @@ pub(super) fn install_dom_bridge(
     global
         .set(scope, name.into(), callback.into())
         .ok_or(registration_error)?;
-    evaluate(scope, "krr-html-dom-bootstrap", DOM_BOOTSTRAP)?;
+    super::dom_bootstrap_cache::evaluate(scope)?;
     install_location(scope, document_url)?;
     ParserBodyOnloadInstaller::capture(scope)
 }
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn compile_error_without_resource_name_uses_diagnostic_fallback() {
-        crate::markdown::diagram_js_runtime::DiagramV8Runtime::ensure_initialized();
+        katana_js_runtime::JsRuntime::initialize();
         let mut isolate = v8::Isolate::new(Default::default());
         v8::scope!(let handle_scope, &mut isolate);
         let context = v8::Context::new(handle_scope, Default::default());

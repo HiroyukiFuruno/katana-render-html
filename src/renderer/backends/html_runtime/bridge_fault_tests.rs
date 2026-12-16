@@ -1,4 +1,4 @@
-use super::{DiagramV8Runtime, v8};
+use super::v8;
 
 #[test]
 fn native_dom_marker_ignores_unavailable_private_key() -> Result<(), String> {

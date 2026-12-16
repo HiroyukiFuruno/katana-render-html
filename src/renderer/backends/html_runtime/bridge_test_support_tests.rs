@@ -2,8 +2,8 @@ use std::sync::atomic::Ordering;
 
 use super::super::{NATIVE_DOM_ERROR_NAME, dom_callback};
 use super::{
-    DiagramV8Runtime, HtmlDocument, HtmlDomBridgeState, HtmlTryCatchScope, check_bridge_error,
-    evaluate_value, install_dom_bridge,
+    HtmlDocument, HtmlDomBridgeState, HtmlTryCatchScope, check_bridge_error, evaluate_value,
+    install_dom_bridge,
 };
 
 #[test]

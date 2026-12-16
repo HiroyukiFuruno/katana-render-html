@@ -236,6 +236,27 @@ mod tests {
         );
     }
 
+    #[test]
+    fn corrupt_raster_payload_reports_decode_failure_after_header_validation() {
+        let image = image::DynamicImage::new_rgb8(1, 1);
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        must_result(image.write_to(&mut encoded, image::ImageFormat::Png));
+        let mut corrupt = encoded.into_inner();
+        let data_chunk = must_option(corrupt.windows(4).position(|field| field == b"IDAT"));
+        corrupt[data_chunk + 4] = 0;
+        assert!(
+            image::ImageReader::with_format(
+                std::io::Cursor::new(&corrupt),
+                image::ImageFormat::Png,
+            )
+            .into_decoder()
+            .is_ok()
+        );
+
+        let error = must_option(validate_bytes("image/png", &corrupt).err());
+        assert!(error.contains("image/png payload could not be decoded"));
+    }
+
     fn assert_valid_raster_media_type(format: image::ImageFormat, media_type: &str) {
         let image = image::DynamicImage::new_rgb8(1, 1);
         let mut bytes = std::io::Cursor::new(Vec::new());

@@ -35,7 +35,7 @@ const DEFAULT_CSS_VIEWPORT_WIDTH: f32 = 1024.0;
 
 #[derive(Debug)]
 pub(super) struct StaticCss {
-    rules: Vec<CssRule>,
+    rules: std::rc::Rc<[CssRule]>,
     has_variable_declarations: bool,
     mode: CssResolutionMode,
     viewport_width: f32,
@@ -54,18 +54,28 @@ impl StaticCss {
         Self::with_mode(document, CssResolutionMode::StaticSnapshot)
     }
 
+    #[cfg(test)]
     pub(super) fn for_interactive_document_with_styles_at_width(
         document: &Handle,
         external_stylesheets: &HashMap<String, String>,
         viewport_width: f32,
     ) -> Self {
-        let source = interactive_styles(document, external_stylesheets);
-        let mut rules = parse_rules(&source);
-        let user_agent_count = parse_rules(INTERACTIVE_USER_AGENT_STYLES).len();
-        for rule in rules.iter_mut().take(user_agent_count) {
-            rule.user_agent = true;
-        }
-        let has_variable_declarations = rules_have_variables(&rules);
+        Self::with_interactive_rules(
+            &InteractiveRulesCache::default(),
+            document,
+            external_stylesheets,
+            viewport_width,
+        )
+    }
+
+    pub(super) fn with_interactive_rules(
+        cache: &InteractiveRulesCache,
+        document: &Handle,
+        external_stylesheets: &HashMap<String, String>,
+        viewport_width: f32,
+    ) -> Self {
+        let (rules, has_variable_declarations) =
+            cache.rules(interactive_styles(document, external_stylesheets));
         Self {
             rules,
             has_variable_declarations,
@@ -80,7 +90,7 @@ impl StaticCss {
         let rules = parse_rules(&source);
         Self {
             has_variable_declarations: rules_have_variables(&rules),
-            rules,
+            rules: rules.into(),
             mode,
             viewport_width: DEFAULT_CSS_VIEWPORT_WIDTH,
             input_author_frame_sources: RefCell::default(),
@@ -110,6 +120,39 @@ impl StaticCss {
     }
 }
 
+#[derive(Default)]
+pub(super) struct InteractiveRulesCache(RefCell<Option<InteractiveRules>>);
+
+struct InteractiveRules {
+    source: String,
+    rules: std::rc::Rc<[CssRule]>,
+    has_variables: bool,
+}
+
+impl InteractiveRulesCache {
+    fn rules(&self, source: String) -> (std::rc::Rc<[CssRule]>, bool) {
+        let mut cache = self.0.borrow_mut();
+        if let Some(previous) = cache.as_ref().filter(|entry| entry.source == source) {
+            return (previous.rules.clone(), previous.has_variables);
+        }
+        static USER_AGENT_RULE_COUNT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+        let mut parsed = parse_rules(&source);
+        let user_agent_count =
+            *USER_AGENT_RULE_COUNT.get_or_init(|| parse_rules(INTERACTIVE_USER_AGENT_STYLES).len());
+        for rule in parsed.iter_mut().take(user_agent_count) {
+            rule.user_agent = true;
+        }
+        let has_variables = rules_have_variables(&parsed);
+        let rules: std::rc::Rc<[CssRule]> = parsed.into();
+        *cache = (source.len() <= 16 * 1024 && rules.len() <= 128).then(|| InteractiveRules {
+            source,
+            rules: rules.clone(),
+            has_variables,
+        });
+        (rules, has_variables)
+    }
+}
+
 fn rules_have_variables(rules: &[CssRule]) -> bool {
     rules.iter().any(|rule| {
         rule.declarations
@@ -123,6 +166,26 @@ mod tests {
     use super::super::html_css_cascade::resolve_css_variables;
     use super::super::html_document::{HtmlDocument, HtmlDocumentNode};
     use super::{CssPseudoElement, CssPseudoRequest, HtmlAttributes, StaticCss};
+
+    #[test]
+    fn interactive_css_rule_cache_replaces_changed_source() {
+        let cache = super::InteractiveRulesCache::default();
+        let original = format!(
+            "{}p {{ color: red; }}",
+            super::INTERACTIVE_USER_AGENT_STYLES
+        );
+        let changed = format!(
+            "{}p {{ color: var(--accent); }}",
+            super::INTERACTIVE_USER_AGENT_STYLES
+        );
+        let (first, first_has_variables) = cache.rules(original.clone());
+        let (second, _) = cache.rules(original);
+        assert!(std::rc::Rc::ptr_eq(&first, &second));
+        assert!(!first_has_variables);
+        let (updated, updated_has_variables) = cache.rules(changed);
+        assert!(!std::rc::Rc::ptr_eq(&first, &updated));
+        assert!(updated_has_variables);
+    }
 
     #[test]
     fn invalid_svg_variable_declaration_does_not_publish_empty_style() {

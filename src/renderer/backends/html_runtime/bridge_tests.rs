@@ -1,5 +1,4 @@
 use super::{HtmlDomBridgeState, MISSING_DOM_STATE_ERROR};
-use crate::markdown::diagram_js_runtime::DiagramV8Runtime;
 use crate::private_v8 as v8;
 use crate::renderer::backends::html_document::HtmlDocument;
 use crate::renderer::backends::html_runtime::script::HtmlTryCatchScope;
@@ -10,7 +9,7 @@ use rstest::rstest;
 
 macro_rules! with_v8_context {
     ($isolate:ident, $scope:ident, [$($prepare:stmt;)*], [$($setup:expr;)*], $body:block $(,)?) => {{
-        DiagramV8Runtime::ensure_initialized();
+        katana_js_runtime::JsRuntime::initialize();
         $($prepare)*
         let mut $isolate = v8::Isolate::new(Default::default());
         $(let _ = $setup;)*

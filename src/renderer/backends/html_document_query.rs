@@ -210,4 +210,21 @@ mod tests {
         assert_eq!(document.anchor_href_attribute(anchor)?, None);
         Ok(())
     }
+
+    #[test]
+    fn node_queries_reject_unknown_ids_and_invalid_selectors() -> Result<(), String> {
+        let mut document = HtmlDocument::parse("<main><a id=anchor></a></main>");
+        let anchor = document.get_element_by_id("anchor").ok_or("anchor")?;
+        let missing = u64::MAX;
+        assert!(document.tag_name(missing).is_err());
+        assert!(document.hidden_property(missing).is_err());
+        assert!(document.query_selector_from(missing, "a").is_err());
+        assert!(document.query_selector_all_from(missing, "a").is_err());
+        assert!(
+            document
+                .query_selector_all_from(anchor, "main +")?
+                .is_empty()
+        );
+        Ok(())
+    }
 }

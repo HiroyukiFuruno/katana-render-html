@@ -13,3 +13,5 @@ mod types;
 pub(crate) use session::{StaticHtmlRuntime, StaticHtmlRuntimeSession};
 pub use types::HtmlRuntimeError;
 pub(crate) use types::{HtmlNodeId, HtmlRuntimeDispatch, HtmlRuntimeEvent};
+
+mod dom_bootstrap_cache;

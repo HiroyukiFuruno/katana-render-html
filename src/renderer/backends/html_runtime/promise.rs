@@ -40,10 +40,10 @@ pub(super) fn evaluate_and_wait_for_promise(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::markdown::diagram_js_runtime::DiagramV8Runtime;
+    use katana_js_runtime::JsRuntime;
 
     fn evaluate(code: &str) -> Result<(), HtmlRuntimeError> {
-        DiagramV8Runtime::ensure_initialized();
+        JsRuntime::initialize();
         let mut isolate = v8::Isolate::new(Default::default());
         v8::scope!(let handle_scope, &mut isolate);
         let context = v8::Context::new(handle_scope, Default::default());

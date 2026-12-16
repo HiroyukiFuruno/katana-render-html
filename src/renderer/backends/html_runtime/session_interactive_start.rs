@@ -1,12 +1,12 @@
 use std::cell::RefCell;
 
-use crate::markdown::diagram_js_runtime::DiagramV8Runtime;
 use crate::renderer::backends::html_browser::HtmlBrowserSource;
 use crate::renderer::backends::html_debug_trace::HtmlDebugTrace;
 use crate::renderer::backends::html_document::HtmlDocument;
 use crate::renderer::backends::html_runtime::dom_state::HtmlDomBridgeState;
 use crate::renderer::backends::html_runtime::types::HtmlRuntimeError;
 use crate::renderer::backends::html_subresources::{HtmlDocumentResources, HtmlSubresourceLoader};
+use katana_js_runtime::JsRuntime;
 
 use super::session_javascript_requirement::requires_javascript;
 use super::{ScriptlessDocument, ScriptlessState, StaticHtmlRuntime, StaticHtmlRuntimeSession};
@@ -114,7 +114,7 @@ fn initialize_isolate(
     trace: &HtmlDebugTrace,
 ) -> v8::OwnedIsolate {
     let started = trace.start();
-    DiagramV8Runtime::ensure_initialized();
+    JsRuntime::initialize();
     let mut isolate = v8::Isolate::new(Default::default());
     isolate.set_slot(HtmlDomBridgeState::new_interactive(
         document,

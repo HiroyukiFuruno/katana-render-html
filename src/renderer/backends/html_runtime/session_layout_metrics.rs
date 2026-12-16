@@ -45,12 +45,7 @@ impl StaticHtmlRuntimeSession {
             let _ = state;
             return Ok(false);
         }
-        self.update_layout_metrics_from_boxes(
-            viewport_width,
-            viewport_height,
-            scroll_offset,
-            boxes.into_iter().collect(),
-        )
+        self.update_layout_metrics_from_boxes(viewport_width, viewport_height, scroll_offset, boxes)
     }
 
     fn update_layout_metrics_from_boxes(
@@ -58,7 +53,7 @@ impl StaticHtmlRuntimeSession {
         viewport_width: f32,
         viewport_height: f32,
         scroll_offset: (f32, f32),
-        boxes: Vec<LayoutMetricWithIntersection>,
+        boxes: impl IntoIterator<Item = LayoutMetricWithIntersection>,
     ) -> Result<bool, HtmlRuntimeError> {
         self.set_layout_metrics(viewport_width, viewport_height, scroll_offset, boxes)?;
         let observer_work = self.has_intersection_observer_work();
@@ -93,7 +88,7 @@ impl StaticHtmlRuntimeSession {
         viewport_width: f32,
         viewport_height: f32,
         scroll_offset: (f32, f32),
-        boxes: Vec<LayoutMetricWithIntersection>,
+        boxes: impl IntoIterator<Item = LayoutMetricWithIntersection>,
     ) -> Result<(), HtmlRuntimeError> {
         let isolate = self.isolate.as_mut().ok_or_else(discarded_runtime_error)?;
         let state = isolate
