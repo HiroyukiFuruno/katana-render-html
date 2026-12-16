@@ -35,6 +35,7 @@ import {
   createCatalogStage90ConditionPlan,
   validateCatalogRawStage90Captures,
 } from "./stage-score-suite";
+import { ChromeExecutableValidation } from "./stage-score";
 import { tocBinaryFromBuildReport } from "./toc-fidelity";
 import {
   type CatalogStage90ChromeExecutablePin,
@@ -589,10 +590,13 @@ export function validateCatalogChromeCaptures(
   const { manifest, manifestPath, manifestSha256, plan, planPath, planSha256 } =
     readCatalogChromeInputs(captureManifestPath, conditionPlanPath);
   const captures = jsonRecords(manifest.conditions, "capture conditions");
+  const executables = new ChromeExecutableValidation();
   const scores = validateCatalogRawStage90Captures(
     manifest,
     JSON.parse(fs.readFileSync(planPath, "utf8")) as JsonValue,
     planPath,
+    undefined,
+    executables,
   );
   const fontProbe = validateCatalogFontProbe(manifest);
   const capturesById = new Map(
@@ -607,7 +611,9 @@ export function validateCatalogChromeCaptures(
     plan.conditions.map((condition) => condition.conditionId),
     captures,
     fontProbe,
+    executables,
   );
+  executables.verifyUnchanged();
   const acceptance = catalogFontAcceptance(
     scores.map((score) => score.score),
     plan.conditions.length,
@@ -677,6 +683,7 @@ function validateCatalogFontEquivalence(
   conditionIds: readonly string[],
   captures: readonly { [key: string]: JsonValue }[],
   probe: CatalogFontProbeValidation,
+  executables: ChromeExecutableValidation,
 ): { established: boolean; rejected: Array<{ conditionId: string; reason: string }> } {
   const rejected: Array<{ conditionId: string; reason: string }> = [];
   if (conditionIds.length !== 84 || new Set(conditionIds).size !== conditionIds.length)
@@ -714,6 +721,8 @@ function validateCatalogFontEquivalence(
       requestCapture,
       responseCapture,
       probe,
+      undefined,
+      executables,
     );
     if (reason !== null) rejected.push({ conditionId, reason });
   }
@@ -764,6 +773,7 @@ function validateFontIdentityCondition(
   responseCapture: { [key: string]: JsonValue },
   probe: CatalogFontProbeValidation,
   reportInstanceDifference?: (difference: FontInstanceSetDifference) => void,
+  executables?: ChromeExecutableValidation,
 ): string | null {
   try {
     assertFontIdentityRequestBinding(conditionId, capture, requestCapture, responseCapture, probe);
@@ -773,6 +783,7 @@ function validateFontIdentityCondition(
       requestCapture,
       responseCapture,
       reportInstanceDifference,
+      executables,
     );
     return reason;
   } catch (error) {
@@ -834,6 +845,7 @@ function compareFontIdentityReceipts(
   requestCapture: { [key: string]: JsonValue },
   responseCapture: { [key: string]: JsonValue },
   reportInstanceDifference?: (difference: FontInstanceSetDifference) => void,
+  executables?: ChromeExecutableValidation,
 ): string | null {
   const krr = readPinnedJsonRecord(
     jsonText(capture.krrReportPath, "KRR report path"),
@@ -871,7 +883,7 @@ function compareFontIdentityReceipts(
           ),
           capturePath: jsonText(chrome.capturePath, "Chrome capture"),
           captureSha256: jsonText(chrome.captureSha256, "Chrome capture SHA"),
-        });
+        }, executables ? (file, digest) => executables.verify(file, digest) : undefined);
   assertChromeObserverFontFaceBindings(
     requestCapture.observerFaces,
     jsonSelectedFonts(requestCapture.selectedFonts),

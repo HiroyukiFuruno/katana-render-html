@@ -81,6 +81,8 @@ export class ChromeExecutableValidation {
 }
 
 function executableStamp(file: string): string {
+  if (!path.isAbsolute(file) || fs.realpathSync(file) !== file)
+    throw new Error("Chrome executable path is not canonical");
   const stat = fs.lstatSync(file, { bigint: true });
   if (!stat.isFile()) throw new Error("Chrome executable is not a regular file");
   return [stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs].join(",");
@@ -164,7 +166,7 @@ export function assertStrictHtml84ChromeReceipt(
       browserExecutableSha256: strictText(receipt.browserExecutableSha256, "Chrome executable SHA"),
       capturePath,
       captureSha256,
-    });
+    }, (file, digest) => executableValidation.verify(file, digest));
   return {
     capturePath,
     captureSha256,

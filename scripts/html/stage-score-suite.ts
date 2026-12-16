@@ -105,6 +105,7 @@ export function validateCatalogRawStage90Captures(
   planValue: JsonValue,
   planPathValue: string,
   catalogPath = "tests/fixtures/html/feature-catalog.json",
+  executables = new ChromeExecutableValidation(),
 ): CatalogRawStage90Result[] {
   const manifest = record(manifestValue, "catalog stage90 capture manifest");
   const plan = assertCatalogStage90ConditionPlan(planValue, catalogPath);
@@ -117,7 +118,6 @@ export function validateCatalogRawStage90Captures(
     throw new Error("catalog raw capture coverage is incomplete or duplicated");
   const nonces = new Set<string>();
   const comparisonSession = new ImageComparisonSession();
-  const executables = new ChromeExecutableValidation();
   const results = plan.conditions.map((condition) => {
     const capture = byId.get(condition.conditionId);
     if (!capture) throw new Error(`catalog raw capture is missing: ${condition.conditionId}`);

@@ -55,6 +55,7 @@ function assertPhysicalPin(file: string, digest: string): void {
 export function readChromiumFontBinding(
   value: unknown,
   expected: ChromiumFontBindingExpected,
+  verifyExecutable: (file: string, digest: string) => void = assertPhysicalPin,
 ): ChromiumFontTrace {
   const binding = bindingSchema.parse(value);
   const fields = [
@@ -72,7 +73,7 @@ export function readChromiumFontBinding(
     binding.viewport.scale !== expected.viewport.scale
   )
     throw new Error("Chromium font observation condition binding differs");
-  assertPhysicalPin(binding.browserExecutablePath, binding.browserExecutableSha256);
+  verifyExecutable(binding.browserExecutablePath, binding.browserExecutableSha256);
   assertPhysicalPin(binding.capturePath, binding.captureSha256);
   assertPhysicalPin(binding.tracePath, binding.traceSha256);
   if (fs.realpathSync(binding.argv[0] as string) !== binding.browserExecutablePath)
