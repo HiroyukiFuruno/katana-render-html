@@ -14,7 +14,8 @@ from verify_html_performance_evidence import (
     Bundle, ExpectedBuild, FileReader, GitQuery, HARNESS_ROOT, HistoricalBuildReader, JsonObject, LOCK_SHA,
     RUNTIME_MANIFESTS, _array,
     _canonical_build_path, _historical_reference_source, _integer, _object, _objects, _recorded_capacity_state,
-    _require_formal_release_result, _runtime_lock_packages, _text, cargo_build_artifacts, current_source,
+    _require_formal_release_result, _runtime_lock_packages, _source_for_validation, _text,
+    cargo_build_artifacts, current_source,
     committed_records, digest, git, read_json, records_map, require, selected_historical_lock, sha256, unique_object,
     validate_guarded_build_argv,
 )
@@ -68,7 +69,9 @@ def validate_producer_verification_receipt(directory: Path, expected_head: str) 
 
 
 def validate_remote_candidate_build(bundle: FileReader, root: Path, reference: object, head: str, *,
-                                    historical: reference_domain.ActiveReference | None = None) -> JsonObject:
+                                    historical: reference_domain.ActiveReference | None = None,
+                                    controller_reuse_context: object = None,
+                                    git_query: GitQuery | None = None) -> JsonObject:
     """Inspect transported candidate build bytes; callers must independently authenticate the artifact."""
     proof_path = bundle.file(reference)
     proof = read_json(proof_path)
@@ -77,8 +80,8 @@ def validate_remote_candidate_build(bundle: FileReader, root: Path, reference: o
             "remote candidate build role differs")
     before = bundle.json(proof.get("sourceBeforeRef"))
     require(before.get("head") == head, "remote candidate source HEAD differs")
-    records = (current_source(root, before) if historical is None else
-               _historical_reference_source(root, before, historical, git_query=None))
+    records = (current_source(root, before, git_query=git_query) if historical is None else
+               _historical_reference_source(root, before, historical, git_query=git_query))
     logical_root = _canonical_build_path(before.get("root"), "producer source root")
     controller_root = logical_root
     if proof.get("referenceRole") == "fresh-history-source":
@@ -89,17 +92,19 @@ def validate_remote_candidate_build(bundle: FileReader, root: Path, reference: o
         controller_pin = {"path": _text(controller_ref.get("path"), "controller source path"),
                           "sha256": _text(controller_ref.get("sha256"), "controller source SHA")}
         controller_before = bundle.json(controller_ref)
-        current_source(root, controller_before)
+        _source_for_validation(root, controller_before, git_query=git_query,
+                               reuse_context=controller_reuse_context)
         controller_root = _canonical_build_path(controller_before.get("root"), "controller source root")
         selected_proof = bundle.json(proof.get("selectedSourceProofRef"))
         require(verify_transported_source_proof(root, historical, controller_pin, selected_proof,
-                                               controller_root, file_resolver=bundle.file) == records
+                                               controller_root, file_resolver=bundle.file,
+                                               git_query=git_query) == records
                 and selected_proof.get("materializedRoot") == str(logical_root),
                 "remote fresh source proof differs")
     else:
         require(proof.get("referenceRole") is None, "unknown remote build role")
     historical_lock = (None if historical is None else
-                       selected_historical_lock(root, historical))
+                       selected_historical_lock(root, historical, git_query=git_query))
     owner_lock: tuple[bytes, str] | None = None
     current_lock_sha = sha256(root / HARNESS_ROOT / "Cargo.lock")
     if current_lock_sha != LOCK_SHA:

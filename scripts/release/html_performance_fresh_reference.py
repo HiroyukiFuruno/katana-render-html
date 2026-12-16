@@ -56,10 +56,17 @@ def validate_fresh_reference(bundle: gate.Bundle, root: Path, expected: gate.Jso
     if reuse_context is None:
         result = gate._validate_build_proof(bundle, root, artifact, "candidate", git_query=git_query,
                                             historical_reference=selected, fresh_source_root=source_root)
-    else:
+    elif source_root.exists() or source_root.is_symlink():
         result = gate._validate_build_proof(bundle, root, artifact, "candidate", git_query=git_query,
                                             historical_reference=selected, fresh_source_root=source_root,
                                             controller_reuse_context=reuse_context)
+    else:
+        # 回収済みの基準作業領域は復元せず、保存済みのGitツリーとビルド証跡を照合する。
+        from html_performance_remote_evidence import validate_remote_candidate_build
+        result = validate_remote_candidate_build(
+            bundle, root, artifact, selected.source_head, historical=selected,
+            controller_reuse_context=reuse_context, git_query=git_query,
+        )
     gate.require(result.get("head") == selected.source_head
                  and result.get("binarySha256") == arm.get("binary_sha256")
                  and result.get("sourceSnapshotSha256") == arm.get("source_snapshot_sha256")
