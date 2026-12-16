@@ -60,8 +60,9 @@ PRODUCER = "scripts/release/produce_html_performance_evidence.py"
 ADAPTER = "scripts/release/html_performance_host_load.py"
 FREEZE_HELPER = "scripts/release/html_performance_frozen_binary.py"
 # 固定基準では候補だけを起動し、各試行は従来と同じ共有排他とCPU観測を通す。
-HTML_OWNER_CPU_PRODUCER_SHA256 = "a2490b9cc5402b9409920684fe6abb0e65bf819a569b06515863952b188cc791"
+HTML_OWNER_CPU_PRODUCER_SHA256 = "03f7a40e63f51541f635f759493d8106b451361af52612e76583e5a7f3169eed"
 HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256 = frozenset({
+    "a2490b9cc5402b9409920684fe6abb0e65bf819a569b06515863952b188cc791",
     "4d01a3f79f3e0583256d3f82e0bcbb1c2114fd34af7ad47a0e7c7d7fa060186d",
     "f65d0c685c0ab371d86ce00b3307dd86468fb62e07b12d543dab58148c98e514",
     "5419ecbeab417d4c27def3ac6dcdbcc582ef1308a52e8c6dc856f088d75fd00b",
@@ -199,17 +200,19 @@ def _cpu_attempt(bundle: Bundle, row: JsonObject, expected: JsonObject, order: J
 
 def _verify_cpu_worker_pair(
     bundle: Bundle, expected: JsonObject, order: JsonObject, report: JsonObject,
+    *, sample_count: int = 5,
 ) -> None:
     from verify_html_performance_evidence import _objects, require
 
     workers = _objects(order.get("workerAttempts", []), "host-load worker attempts")
     loads = _objects(order.get("workerLoads"), "host-load accepted loads")
-    require(len(loads) == 5 and bool(workers), "CPU host-load attempts missing")
+    require(0 < sample_count <= 5 and len(loads) == sample_count and bool(workers),
+            "CPU host-load attempts missing")
     accepted: dict[int, tuple[float, float]] = {}
-    next_attempt = [1] * 5
+    next_attempt = [1] * sample_count
     for worker in workers:
         sample, ok, before, during = _cpu_attempt(bundle, worker, expected, order, report)
-        require(sample in range(5), "host-load sample differs")
+        require(sample in range(sample_count), "host-load sample differs")
         require(sample not in accepted and worker.get("attempt") == next_attempt[sample]
                 and next_attempt[sample] <= 3, "host-load retry order differs")
         next_attempt[sample] += 1
@@ -217,9 +220,9 @@ def _verify_cpu_worker_pair(
             if during is None:
                 raise ValueError("accepted host-load observation missing")
             accepted[sample] = (before, during)
-    require(set(accepted) == set(range(5))
+    require(set(accepted) == set(range(sample_count))
             and loads == [{"before": accepted[i][0], "after": accepted[i][1]}
-                          for i in range(5)], "host-load accepted observations differ")
+                          for i in range(sample_count)], "host-load accepted observations differ")
 
 
 def verify_partial_worker_pairs(bundle: Bundle, expected: JsonObject, manifest: JsonObject) -> None:
@@ -228,9 +231,10 @@ def verify_partial_worker_pairs(bundle: Bundle, expected: JsonObject, manifest: 
 
     pins = _objects(expected.get("reportPins"), "partial host-load report pins")
     orders = _objects(manifest.get("order"), "partial host-load pair order")
+    has_incomplete_pair = "incompletePair" in manifest
     require(manifest.get("measurement_status") == "fixedReference"
             and manifest.get("measurement_executed") is True
-            and 0 < len(orders) < 5 and len(pins) == len(orders),
+            and (bool(orders) or has_incomplete_pair) and len(orders) < 5 and len(pins) == len(orders),
             "partial host-load report count differs")
     catalog = _object(expected.get("catalogCondition"), "partial catalog condition")
     provenance = _object(expected.get("provenance"), "partial worker provenance")
@@ -252,6 +256,26 @@ def verify_partial_worker_pairs(bundle: Bundle, expected: JsonObject, manifest: 
                 and [sample.get("sample") for sample in samples] == list(range(5)),
                 "partial host-load report is incomplete")
         _verify_cpu_worker_pair(bundle, expected, order, report)
+    if has_incomplete_pair:
+        incomplete = _object(manifest["incompletePair"], "incomplete worker pair")
+        require(set(incomplete) == {"order", "report"}, "incomplete worker pair fields differ")
+        order = _object(incomplete["order"], "incomplete worker order")
+        pair = len(orders)
+        require(type(order.get("pair_index")) is int and order["pair_index"] == pair
+                and order.get("arm") == "candidate", "incomplete worker pair order differs")
+        output = Path(_text(order.get("output"), "incomplete worker output"))
+        require(output.is_absolute() and output.name == f"candidate-{pair}.json",
+                "incomplete worker output path differs")
+        report = bundle.json(incomplete["report"])
+        arm, samples = _validate_report(report, expected)
+        count = len(samples)
+        require(arm == "candidate" and type(report.get("pair_index")) is int
+                and report["pair_index"] == pair and report.get("measurement_executed") is True
+                and not report.get("failure") and type(report.get("sample_count")) is int
+                and report["sample_count"] == count
+                and 0 < count < 5 and [sample.get("sample") for sample in samples] == list(range(count)),
+                "incomplete worker sample prefix differs")
+        _verify_cpu_worker_pair(bundle, expected, order, report, sample_count=count)
 
 
 def verify_catalog_host_load(bundle: Bundle, attempts: list[JsonObject], records: SourceRecords) -> None:

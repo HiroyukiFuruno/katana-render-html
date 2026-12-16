@@ -411,6 +411,12 @@ class CompletedWorkerPair(NamedTuple):
     attempts: tuple[FilePin, ...]
 
 
+class IncompleteWorkerPair(NamedTuple):
+    order: gate.JsonObject
+    report: FilePin
+    samples: list[gate.JsonObject]
+
+
 class CapacityBinding(NamedTuple):
     document: Path
     document_sha256: str
@@ -1218,8 +1224,13 @@ def load_closed_batch(
                      "partial condition fields differ")
         partial_id = gate._text(partial["conditionId"], "partial condition id")
         gate.require(partial_id not in set(actual_ids), "partial condition was recorded as complete")
-        for key in ("expected", "pairManifest"):
-            bundle.file(_receipt_file_pin(partial[key], "partial condition " + key))
+        bundle.file(_receipt_file_pin(partial["expected"], "partial condition expected"))
+        pair_manifest = bundle.json(_receipt_file_pin(partial["pairManifest"], "partial condition pairManifest"))
+        if "incompletePair" in pair_manifest:
+            checkpoint = gate._object(pair_manifest["incompletePair"], "incomplete worker pair")
+            report = _receipt_file_pin(checkpoint.get("report"), "incomplete worker report")
+            gate.require(report["path"] in bundle.files, "incomplete worker report missing from bundle")
+            bundle.file(report)
     attempts = _complete_batch_attempts(bundle, all_attempts, complete_ids)
     if memory_policy_version is not None:
         attempts = _reassessment_candidates(bundle, all_attempts)
@@ -3168,7 +3179,9 @@ def _collect_condition_worker_pairs(
     capture_runtime_execution: bool = False, same_binary_control: bool = False,
     frozen_reference_candidate: bool = False,
     resumed_pairs: Mapping[int, CompletedWorkerPair] | None = None,
+    resumed_incomplete: IncompleteWorkerPair | None = None,
     on_completed_pair: Callable[[CompletedWorkerPair], None] | None = None,
+    on_incomplete_pair: Callable[[gate.JsonObject], None] | None = None,
 ) -> ConditionWorkerCollection:
     gate.require(not (frozen_reference_candidate and same_binary_control),
                  "a fixed-reference candidate cannot be used as a same-binary control")
@@ -3184,7 +3197,8 @@ def _collect_condition_worker_pairs(
     worker_attempt_pins: list[FilePin] = []
     baseline_failure: gate.JsonObject | None = None
     actual_phase_records = 0
-    gate.require(frozen_reference_candidate or (resumed_pairs is None and on_completed_pair is None),
+    gate.require(frozen_reference_candidate or (resumed_pairs is None and on_completed_pair is None
+                                              and resumed_incomplete is None and on_incomplete_pair is None),
                  "partial worker pairs require a fixed reference")
     gate.require(resumed_pairs is None or set(resumed_pairs) <= set(range(5)),
                  "resumed worker pair outside condition")
@@ -3206,6 +3220,7 @@ def _collect_condition_worker_pairs(
             _require_batch_budget(batch_deadline)
             binary = binaries[arm]
             report_path = folder / "reports" / f"{arm}-{pair}.json"
+            worker_output = report_path
             raw_arm = ("candidate" if same_binary_control else gate.baseline_arm_id(expected)) \
                 if arm == "baseline" else arm
             if _baseline_slot_is_missing(arm, baseline_failure):
@@ -3232,17 +3247,29 @@ def _collect_condition_worker_pairs(
             loads: list[dict[str, float]] = []
             worker_attempts: list[gate.JsonObject] = []
             failed_attempts: list[gate.JsonObject] = []
+            reusing_prefix = resumed_incomplete is not None and resumed_incomplete.order["pair_index"] == pair
+            if reusing_prefix and resumed_incomplete is not None:
+                saved = resumed_incomplete.order
+                gate.require(saved["arm"] == arm and saved["executable"] == str(binary)
+                             and saved["executable_sha256"] == arms[raw_arm]["binary_sha256"],
+                             "incomplete worker identity differs")
+                worker_output = Path(gate._text(saved["output"], "incomplete worker output"))
+                samples.extend(resumed_incomplete.samples)
+                loads.extend(cast(list[dict[str, float]], saved["workerLoads"]))
+                worker_attempts.extend(gate._objects(saved["workerAttempts"], "incomplete worker attempts"))
+                worker_attempt_pins.extend(_receipt_file_pin(attempt["attemptRecord"], "incomplete worker attempt")
+                                           for attempt in worker_attempts)
             try:
-                for sample in range(5):
+                for sample in range(len(samples), 5):
                     if capture_runtime_execution:
                         payload, sample_load, sample_attempts = collect_worker_sample(
-                            builds[arm], sample, fixture, report_path, plan_path, width, height,
+                            builds[arm], sample, fixture, worker_output, plan_path, width, height,
                             viewport["scale"], root, environment, lifecycle,
                             worker_attempts_directory(folder, arm, pair), failed_attempts.extend,
                             batch_deadline=batch_deadline, capture_runtime_execution=True)
                     else:
                         payload, sample_load, sample_attempts = collect_worker_sample(
-                            builds[arm], sample, fixture, report_path, plan_path, width, height,
+                            builds[arm], sample, fixture, worker_output, plan_path, width, height,
                             viewport["scale"], root, environment, lifecycle,
                             worker_attempts_directory(folder, arm, pair), failed_attempts.extend,
                             batch_deadline=batch_deadline)
@@ -3252,6 +3279,15 @@ def _collect_condition_worker_pairs(
                     worker_attempt_pins.extend(
                         cast(FilePin, attempt["attemptRecord"]) for attempt in sample_attempts)
             except BaseException as error:
+                if (on_incomplete_pair is not None and samples
+                        and isinstance(error, (BatchBudgetExhausted, WorkerHostLoadExhausted))):
+                    prefix = _build_worker_report(expected, row, arms, raw_arm, pair, viewport, samples, None)
+                    prefix_pin = write_exclusive(folder / "reports" / f"{arm}-{pair}.prefix.json", prefix)
+                    on_incomplete_pair({"report": prefix_pin,
+                        "order": {"arm": arm, "pair_index": pair, "executable": str(binary),
+                                  "executable_sha256": arms[raw_arm]["binary_sha256"],
+                                  "output": str(worker_output), "workerLoads": loads,
+                                  "workerAttempts": worker_attempts}})
                 if not _worker_failure_can_continue(arm, failed_attempts, error, expected):
                     raise
                 _append_worker_attempt_pins(worker_attempt_pins, failed_attempts)
@@ -3291,7 +3327,7 @@ def _collect_condition_worker_pairs(
                 continue
             report = _build_worker_report(expected, row, arms, raw_arm, pair, viewport,
                                           samples, None)
-            report_pin = write(report_path, report)
+            report_pin = write_exclusive(report_path, report) if reusing_prefix else write(report_path, report)
             report_pins.append(report_pin)
             reports.append(report_path)
             actual_phase_records += len(gate.PHASES) * len(samples)
@@ -3300,6 +3336,8 @@ def _collect_condition_worker_pairs(
                 "output": str(report_path), "load_ratio_before": max(x["before"] for x in loads),
                 "load_ratio_after": max(x["after"] for x in loads),
                 "workerLoads": loads, "workerAttempts": worker_attempts})
+            if worker_output != report_path:
+                order[-1]["workerOutput"] = str(worker_output)
             if on_completed_pair is not None:
                 pins = tuple(cast(FilePin, attempt["attemptRecord"]) for attempt in worker_attempts)
                 on_completed_pair(CompletedWorkerPair(order[-1], report_pin, report_path, pins))
@@ -3310,7 +3348,7 @@ def _collect_condition_worker_pairs(
 def _resume_partial_worker_pairs(
     bundle: gate.Bundle, receipt: gate.JsonObject, partial: gate.JsonObject,
     current_expected: ExpectedPerformance, snapshot: FilePin,
-) -> dict[int, CompletedWorkerPair]:
+) -> tuple[dict[int, CompletedWorkerPair], IncompleteWorkerPair | None]:
     expected = bundle.json(partial["expected"])
     source_pair = gate._object(expected.get("sourcePair"), "partial condition source")
     endpoints = gate._object(expected.get("endpointRefs"), "partial condition endpoints")
@@ -3337,7 +3375,14 @@ def _resume_partial_worker_pairs(
                          for attempt in gate._objects(order["workerAttempts"], "partial worker attempts"))
         gate.require(index not in saved, "partial worker pair is repeated")
         saved[index] = CompletedWorkerPair(order, pin, bundle.file(pin), attempts)
-    return saved
+    incomplete: IncompleteWorkerPair | None = None
+    if "incompletePair" in manifest:
+        item = gate._object(manifest["incompletePair"], "incomplete worker pair")
+        pin = _receipt_file_pin(item["report"], "incomplete worker report")
+        report = bundle.json(pin)
+        incomplete = IncompleteWorkerPair(gate._object(item["order"], "incomplete worker order"), pin,
+                                          gate._objects(report["samples"], "incomplete worker samples"))
+    return saved, incomplete
 
 
 def _condition_measurement_policy(
@@ -4071,7 +4116,7 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
     worker_attempt_pins: list[FilePin] = []
     retention_transport_pins: list[FilePin] = []
     retention_diagnostics: list[gate.JsonObject] = []
-    interrupted_condition: tuple[Path, ExpectedPerformance, gate.JsonObject, FilePin] | None = None
+    interrupted_condition: tuple[Path, ExpectedPerformance, gate.JsonObject, FilePin, FilePin | None] | None = None
     prior_partial_pin: FilePin | None = None
     prior_partial: gate.JsonObject | None = None
     if resumed_receipt is not None and "partialConditionRef" in resumed_receipt:
@@ -4100,11 +4145,13 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
         expected = planned[gate._text(row["folder_name"], "measurement folder")]
         viewport_value = expected["viewport"]
         completed_pairs: list[CompletedWorkerPair] = []
+        incomplete_pairs: list[gate.JsonObject] = []
         resumed_pairs: dict[int, CompletedWorkerPair] | None = None
+        resumed_incomplete: IncompleteWorkerPair | None = None
         if prior_partial is not None:
             if resumed_bundle is None or resumed_receipt is None:
                 raise ValueError("partial condition resume inputs are missing")
-            resumed_pairs = _resume_partial_worker_pairs(
+            resumed_pairs, resumed_incomplete = _resume_partial_worker_pairs(
                 resumed_bundle, resumed_receipt, prior_partial, expected, build_inputs.snapshot,
             )
         try:
@@ -4117,14 +4164,20 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                 capture_runtime_execution=fixed_epoch is not None,
                 frozen_reference_candidate=fixed_reference,
                 resumed_pairs=resumed_pairs,
+                resumed_incomplete=resumed_incomplete,
                 on_completed_pair=completed_pairs.append
+                if batch_mode and fixed_reference and fixed_epoch is None else None,
+                on_incomplete_pair=incomplete_pairs.append
                 if batch_mode and fixed_reference and fixed_epoch is None else None,
             )
         except (BatchBudgetExhausted, WorkerHostLoadExhausted) as error:
             if isinstance(error, WorkerHostLoadExhausted) and not batch_mode:
                 raise
             worker_attempt_pins.extend(_worker_attempt_pins_in(folder))
-            if completed_pairs:
+            if (not incomplete_pairs and resumed_incomplete is not None
+                    and len(completed_pairs) == resumed_incomplete.order["pair_index"]):
+                incomplete_pairs.append({"order": resumed_incomplete.order, "report": resumed_incomplete.report})
+            if completed_pairs or incomplete_pairs:
                 expected["reportPins"].extend(pair.report for pair in completed_pairs)
                 partial_order: gate.JsonObject = {
                     "measurement_executed": True,
@@ -4136,8 +4189,13 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                 }
                 partial_order.update(_catalog_pair_manifest_fields(
                     plan_data, row["condition_id"], row["operation_evidence"]))
+                incomplete_report: FilePin | None = None
+                if incomplete_pairs:
+                    (checkpoint,) = incomplete_pairs
+                    partial_order["incompletePair"] = checkpoint
+                    incomplete_report = _receipt_file_pin(checkpoint["report"], "incomplete worker report")
                 pair_manifest = write_exclusive(folder / "reports/partial-pair-manifest.json", partial_order)
-                interrupted_condition = (folder, expected, row, pair_manifest)
+                interrupted_condition = (folder, expected, row, pair_manifest, incomplete_report)
             batch_failure = error
             break
         except BaseException as error:
@@ -4324,7 +4382,7 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                      catalog_binary_refs.current_build_report_ref))
     partial_condition_pin = prior_partial_pin
     if interrupted_condition is not None and all(flags.values()) and fixed_epoch is None:
-        partial_folder, partial_expected, partial_row, partial_manifest = interrupted_condition
+        partial_folder, partial_expected, partial_row, partial_manifest, incomplete_report = interrupted_condition
         partial_expected["sourcePair"] = {
             "before": build_inputs.source_before, "end": source_end,
             "approvedSourceRef": approved, "inputPins": [approved, build_inputs.capacity_input],
@@ -4338,6 +4396,8 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
             "expected": partial_expected_pin, "pairManifest": partial_manifest,
         })
         refs.extend([partial_condition_pin, partial_expected_pin, partial_manifest, *partial_expected["reportPins"]])
+        if incomplete_report is not None:
+            refs.append(incomplete_report)
     for folder, expected, result, manifest_pin in expected_all:
         if fixed_epoch is None:
             expected["sourcePair"] = {"before": build_inputs.source_before, "end": source_end,
