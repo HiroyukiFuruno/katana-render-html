@@ -15,6 +15,26 @@ from html_performance_source_reuse import validate_reuse_source
 from verify_html_performance_evidence import LOCK_SHA, _v3_authenticate_programs, _verified_reuse_context, committed_records
 
 
+class PublicationGateSourceReuseTest(unittest.TestCase):
+    def test_requires_the_exact_workflow_only_release_cohort(self) -> None:
+        module = reuse.PUBLICATION_REUSE_MODULE
+        body = Path(reuse.__file__).read_bytes()
+        measured = {path: (pair[0], 10) for path, pair in reuse.PUBLICATION_SOURCE_HASHES.items()}
+        measured[module] = (reuse.PUBLICATION_OLD_REUSE_MODULE_SHA, 10)
+        current = {path: (pair[1], 10) for path, pair in reuse.PUBLICATION_SOURCE_HASHES.items()}
+        current[module] = (hashlib.sha256(body).hexdigest(), len(body))
+        modes = dict.fromkeys(measured, "100644")
+        head = reuse.PUBLICATION_MEASURED_HEAD
+        self.assertEqual(reuse._publication_gate_changes(head, current, measured, modes, modes), set(modes))
+        for changed_path in (*modes, "src/renderer.rs"):
+            with self.subTest(changed_path=changed_path):
+                modified = {**current, changed_path: ("0" * 64, 10)}
+                self.assertEqual(reuse._publication_gate_changes(head, modified, measured, modes, modes), set())
+        executable = {**modes, reuse.PUBLICATION_WORKFLOW: "100755"}
+        self.assertEqual(reuse._publication_gate_changes(head, current, measured, modes, executable), set())
+        self.assertEqual(reuse._publication_gate_changes("0" * 40, current, measured, modes, modes), set())
+
+
 def git(root: Path, *args: str) -> str:
     return subprocess.check_output(["git", "-C", str(root), *args], text=True)
 
