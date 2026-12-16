@@ -325,9 +325,17 @@ function hasMissingDescriptorPath(actual: unknown): boolean {
   return typeof descriptorURL !== "string" || descriptorURL.length === 0;
 }
 
+type FontFileDigests = Map<string, { stamp: string; digest: string }>;
+
+function fontFileStamp(file: string): string {
+  const stat = fs.statSync(file, { bigint: true });
+  return [stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs].join(",");
+}
+
 function descriptorPathRejection(
   descriptorURL: string,
   physicalFileSha256: string,
+  files: FontFileDigests,
 ): ScalerRejectionToken | undefined {
   if (!fs.existsSync(descriptorURL)) {
     if (descriptorURL.startsWith("file:")) return "observer-scaler-file-uri-needs-normalization";
@@ -335,10 +343,14 @@ function descriptorPathRejection(
     return "observer-scaler-missing-descriptor-path";
   }
   try {
-    const bytes = fs.readFileSync(descriptorURL);
-    return createHash("sha256").update(bytes).digest("hex") === physicalFileSha256
-      ? undefined
-      : "observer-scaler-file-digest-mismatch";
+    const stamp = fontFileStamp(descriptorURL);
+    const previous = files.get(descriptorURL);
+    if (previous && previous.stamp !== stamp) throw new Error("physical font file changed");
+    const digest =
+      previous?.digest ?? createHash("sha256").update(fs.readFileSync(descriptorURL)).digest("hex");
+    if (fontFileStamp(descriptorURL) !== stamp) throw new Error("physical font file changed");
+    files.set(descriptorURL, { stamp, digest });
+    return digest === physicalFileSha256 ? undefined : "observer-scaler-file-digest-mismatch";
   } catch {
     throw new Error("observer-scaler-file-read-failed");
   }
@@ -369,7 +381,7 @@ function actualFontRejection(actual: unknown, error: z.ZodError): ScalerRejectio
   return "observer-scaler-invalid-font-schema";
 }
 
-function parseFontIdentity(args: EventArgs): ParsedFontIdentity {
+function parseFontIdentity(args: EventArgs, files: FontFileDigests): ParsedFontIdentity {
   const actualValue = parseJsonValue(stringArg(args, "actualFont"));
   const actualResult = actualFontSchema.safeParse(actualValue);
   const positionResult = variationPositionSchema.safeParse(
@@ -382,7 +394,11 @@ function parseFontIdentity(args: EventArgs): ParsedFontIdentity {
   if (descriptor === undefined) return { rejection: "observer-scaler-invalid-font-schema" };
   const actual = actualResult.data;
   const position = positionResult.data;
-  const pathRejection = descriptorPathRejection(actual.descriptorURL, actual.physicalFileSHA256);
+  const pathRejection = descriptorPathRejection(
+    actual.descriptorURL,
+    actual.physicalFileSHA256,
+    files,
+  );
   if (pathRejection !== undefined) return { rejection: pathRejection };
   let axes: FontAxis[] = [];
   let coordinates: FontCoordinate[] = [];
@@ -466,12 +482,12 @@ function recordStrike(state: TraceState, args: EventArgs, serial: number): void 
   state.strikes.set(key, serials);
 }
 
-function recordScaler(state: TraceState, args: EventArgs): void {
+function recordScaler(state: TraceState, args: EventArgs, files: FontFileDigests): void {
   const descriptor = parseDescriptor(args);
   if (descriptor === undefined) return;
   const key = descriptorKey(args, descriptor);
   state.scalerEvents.add(key);
-  const parsed = parseFontIdentity(args);
+  const parsed = parseFontIdentity(args, files);
   if (parsed.identity === undefined) {
     const rejections = state.scalerRejections.get(key) ?? new Set<ScalerRejectionToken>();
     rejections.add(parsed.rejection);
@@ -492,7 +508,10 @@ function recordScaler(state: TraceState, args: EventArgs): void {
     delete previous.identity.physicalFilePath;
 }
 
-function collectState(events: z.infer<typeof traceEventSchema>[]): TraceState {
+function collectState(
+  events: z.infer<typeof traceEventSchema>[],
+  files: FontFileDigests,
+): TraceState {
   const state: TraceState = {
     retained: new Map(),
     strikes: new Map(),
@@ -506,7 +525,7 @@ function collectState(events: z.infer<typeof traceEventSchema>[]): TraceState {
     if (serial === undefined) continue;
     if (event.name === "retained-paint") recordRetained(state, event.args, serial);
     else if (event.name === "strike-cache") recordStrike(state, event.args, serial);
-    else recordScaler(state, event.args);
+    else recordScaler(state, event.args, files);
   }
   return state;
 }
@@ -586,7 +605,18 @@ export function readChromiumFontTrace(options: ChromiumFontTraceOptions): Chromi
   const bytes = fs.readFileSync(options.tracePath);
   const digest = createHash("sha256").update(bytes).digest("hex");
   if (digest !== options.traceSha256) throw new Error("trace SHA256 mismatch");
-  const instances = joinInstances(collectState(readEvents(options.tracePath, options.sessionId)));
+  const files: FontFileDigests = new Map();
+  const instances = joinInstances(
+    collectState(readEvents(options.tracePath, options.sessionId), files),
+  );
+  // 同じ物理フォントの複数イベントは、終了時まで同一性を維持できた場合だけ共有する。
+  try {
+    for (const [file, { stamp }] of files) {
+      if (fontFileStamp(file) !== stamp) throw new Error("font file identity differs");
+    }
+  } catch {
+    throw new Error("physical font file changed during trace validation");
+  }
   if (instances.length === 0) throw new Error("no joined retained-paint font instance");
   return {
     traceSha256: options.traceSha256,

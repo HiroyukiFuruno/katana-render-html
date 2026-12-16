@@ -224,6 +224,12 @@ test("Chromium font trace join is strict and table-driven", () => {
         expect(() => readChromiumFontTrace({ tracePath, traceSha256, sessionId })).toThrow();
       }
     }
+    const tracePath = path.join(root, "joined-static-instance.json");
+    const traceSha256 = createHash("sha256").update(fs.readFileSync(tracePath)).digest("hex");
+    fs.writeFileSync(fontPath, Buffer.alloc(fontBytes.length, 1));
+    expect(() => readChromiumFontTrace({ tracePath, traceSha256, sessionId })).toThrow(
+      "observer-scaler-file-digest-mismatch",
+    );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
