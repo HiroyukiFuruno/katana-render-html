@@ -16,6 +16,18 @@ from verify_html_performance_evidence import LOCK_SHA, _v3_authenticate_programs
 
 
 class PublicationGateSourceReuseTest(unittest.TestCase):
+    def test_workflow_hash_pair_matches_the_checked_in_pin_change(self) -> None:
+        workflow = Path(__file__).resolve().parents[2] / reuse.PUBLICATION_WORKFLOW
+        current = workflow.read_bytes()
+        new = b"ada4b7a53a82b47bbddd8d8598c2a958b527c69b"
+        old = b"2765ac952d87cb28230fb8e02e18b4899d649bcb"
+        self.assertEqual(current.count(new), 1)
+        previous = current.replace(new, old, 1)
+        self.assertEqual(
+            tuple(hashlib.sha256(data).hexdigest() for data in (previous, current)),
+            reuse.PUBLICATION_SOURCE_HASHES[reuse.PUBLICATION_WORKFLOW],
+        )
+
     def test_requires_the_exact_workflow_only_release_cohort(self) -> None:
         module = reuse.PUBLICATION_REUSE_MODULE
         body = Path(reuse.__file__).read_bytes()
