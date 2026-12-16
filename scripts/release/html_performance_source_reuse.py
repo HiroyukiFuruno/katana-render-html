@@ -82,25 +82,6 @@ PUBLICATION_SOURCE_HASHES = {
         "de26907047764012ad6bcd8fbd30cb27fd44dc38813b6f98bcf0f233f032964f",
     ),
 }
-PUBLICATION_ROUTED_SOURCE_HASHES = {
-    **PUBLICATION_SOURCE_HASHES,
-    ".github/workflows/html-native.yml": (
-        "ff5b3c95dfc27b06efa8843792ad4f6b76ca1d48ae4c763eb7daebcf58802450",
-        "bda643a383daea70656b9af86d82cabf80c060ae068f513ecd6700beb1612d18",
-    ),
-    "scripts/release/html_performance_observer_workflow_test.py": (
-        "903ba265ccdeb74ce7368d24b1f7c04a367ec3cfc379e69d3999fd71e630e81e",
-        "4361bc97c93ffa515181251aff0db6f6844a829d1c98f01f48dc055e46297077",
-    ),
-    "scripts/release/html_performance_source_reuse_test.py": (
-        "c12bd9dc4470bb4b04a257880ffdecbc2955e1af78a1a652289e364d62947613",
-        "5a0d46f857d496321d39ed61f0e6b696c2e2619a2ca7d4def274f19eba922e4e",
-    ),
-    "scripts/release/local_html_performance_evidence.py": (
-        "d26e0ab89940b3e8c35c2e9b11103189ddcc6bce9130eddaf57f0cb67e9d87e0",
-        "180732d1343950194b76fd9f2a0898a6c3b3b9816d6c91fedf398d4dfba6d80c",
-    ),
-}
 PUBLICATION_OLD_REUSE_MODULE_SHA = "e16ac40725f78279f6166edca6ace6d49209dc6cfa3f0856cd4b7938e624dbab"
 
 
@@ -110,24 +91,23 @@ def _publication_gate_changes(
 ) -> set[str]:
     if measured_head != PUBLICATION_MEASURED_HEAD:
         return set()
+    approved = set(PUBLICATION_SOURCE_HASHES) | {PUBLICATION_REUSE_MODULE}
     changed = {path for path in set(current) | set(measured)
                if current.get(path) != measured.get(path) or old_modes.get(path) != new_modes.get(path)}
-    if any(old_modes.get(path) != "100644" or new_modes.get(path) != "100644" for path in changed):
+    if changed != approved or any(
+        old_modes.get(path) != "100644" or new_modes.get(path) != "100644"
+        for path in approved
+    ):
         return set()
-    for cohort in (PUBLICATION_SOURCE_HASHES, PUBLICATION_ROUTED_SOURCE_HASHES):
-        if changed == set(cohort) | {PUBLICATION_REUSE_MODULE} and all(
-            (measured.get(path, ("", 0))[0], current.get(path, ("", 0))[0]) == hashes
-            for path, hashes in cohort.items()
-        ):
-            break
-    else:
+    if any((measured.get(path, ("", 0))[0], current.get(path, ("", 0))[0]) != hashes
+           for path, hashes in PUBLICATION_SOURCE_HASHES.items()):
         return set()
     body = Path(__file__).read_bytes()
     if (measured.get(PUBLICATION_REUSE_MODULE, ("", 0))[0] != PUBLICATION_OLD_REUSE_MODULE_SHA
             or current.get(PUBLICATION_REUSE_MODULE) != (hashlib.sha256(body).hexdigest(), len(body))
             or not reviewed_same_binary_self(body)):
         return set()
-    return changed
+    return approved
 
 
 # 計測済みHEADから、計測プログラム自体に触れない評価移行だけを認証する。
@@ -1051,7 +1031,7 @@ def known_auth_program_change(path: str, old: bytes, current: bytes) -> bool:
 
 
 # この定数だけをゼロへ正規化してモジュール全体を固定する。
-SELF_MODULE_CANONICAL_SHA256 = "80bfc1d082e7270d9ab4cd042d4eca77ae937ad133230c34dfe1c0eea1e173f5"
+SELF_MODULE_CANONICAL_SHA256 = "5d0e61a4ed4749a3cbafdde876278081519c5a441250f5151639a7a6c4dce237"
 SAME_BINARY_REVIEWED_BASE = "81570a15263b2d47206c2d953e8721f55e255eb3"
 SAME_BINARY_REVIEWED_ADDITIONS: dict[str, tuple[str, int]] = {
     "scripts/build/cargo_capacity_guard_root_scope_test.py":
