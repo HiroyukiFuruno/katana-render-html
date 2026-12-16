@@ -325,7 +325,30 @@ function hasMissingDescriptorPath(actual: unknown): boolean {
   return typeof descriptorURL !== "string" || descriptorURL.length === 0;
 }
 
-type FontFileDigests = Map<string, { stamp: string; digest: string }>;
+export class ChromiumFontFileValidation {
+  readonly #files = new Map<string, { stamp: string; digest: string }>();
+
+  readDigest(file: string): string {
+    const stamp = fontFileStamp(file);
+    const previous = this.#files.get(file);
+    if (previous && previous.stamp !== stamp) throw new Error("physical font file changed");
+    const digest =
+      previous?.digest ?? createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+    if (fontFileStamp(file) !== stamp) throw new Error("physical font file changed");
+    this.#files.set(file, { stamp, digest });
+    return digest;
+  }
+
+  verifyUnchanged(): void {
+    try {
+      for (const [file, { stamp }] of this.#files) {
+        if (fontFileStamp(file) !== stamp) throw new Error("font file identity differs");
+      }
+    } catch {
+      throw new Error("physical font file changed during trace validation");
+    }
+  }
+}
 
 function fontFileStamp(file: string): string {
   const stat = fs.statSync(file, { bigint: true });
@@ -335,7 +358,7 @@ function fontFileStamp(file: string): string {
 function descriptorPathRejection(
   descriptorURL: string,
   physicalFileSha256: string,
-  files: FontFileDigests,
+  files: ChromiumFontFileValidation,
 ): ScalerRejectionToken | undefined {
   if (!fs.existsSync(descriptorURL)) {
     if (descriptorURL.startsWith("file:")) return "observer-scaler-file-uri-needs-normalization";
@@ -343,13 +366,7 @@ function descriptorPathRejection(
     return "observer-scaler-missing-descriptor-path";
   }
   try {
-    const stamp = fontFileStamp(descriptorURL);
-    const previous = files.get(descriptorURL);
-    if (previous && previous.stamp !== stamp) throw new Error("physical font file changed");
-    const digest =
-      previous?.digest ?? createHash("sha256").update(fs.readFileSync(descriptorURL)).digest("hex");
-    if (fontFileStamp(descriptorURL) !== stamp) throw new Error("physical font file changed");
-    files.set(descriptorURL, { stamp, digest });
+    const digest = files.readDigest(descriptorURL);
     return digest === physicalFileSha256 ? undefined : "observer-scaler-file-digest-mismatch";
   } catch {
     throw new Error("observer-scaler-file-read-failed");
@@ -381,7 +398,7 @@ function actualFontRejection(actual: unknown, error: z.ZodError): ScalerRejectio
   return "observer-scaler-invalid-font-schema";
 }
 
-function parseFontIdentity(args: EventArgs, files: FontFileDigests): ParsedFontIdentity {
+function parseFontIdentity(args: EventArgs, files: ChromiumFontFileValidation): ParsedFontIdentity {
   const actualValue = parseJsonValue(stringArg(args, "actualFont"));
   const actualResult = actualFontSchema.safeParse(actualValue);
   const positionResult = variationPositionSchema.safeParse(
@@ -482,7 +499,7 @@ function recordStrike(state: TraceState, args: EventArgs, serial: number): void 
   state.strikes.set(key, serials);
 }
 
-function recordScaler(state: TraceState, args: EventArgs, files: FontFileDigests): void {
+function recordScaler(state: TraceState, args: EventArgs, files: ChromiumFontFileValidation): void {
   const descriptor = parseDescriptor(args);
   if (descriptor === undefined) return;
   const key = descriptorKey(args, descriptor);
@@ -510,7 +527,7 @@ function recordScaler(state: TraceState, args: EventArgs, files: FontFileDigests
 
 function collectState(
   events: z.infer<typeof traceEventSchema>[],
-  files: FontFileDigests,
+  files: ChromiumFontFileValidation,
 ): TraceState {
   const state: TraceState = {
     retained: new Map(),
@@ -599,24 +616,19 @@ function joinInstances(state: TraceState): ChromiumFontInstance[] {
   return [...instances.values()];
 }
 
-export function readChromiumFontTrace(options: ChromiumFontTraceOptions): ChromiumFontTrace {
+export function readChromiumFontTrace(
+  options: ChromiumFontTraceOptions,
+  files = new ChromiumFontFileValidation(),
+): ChromiumFontTrace {
   if (!SHA256.test(options.traceSha256) || options.sessionId.length === 0)
     throw new Error("invalid trace contract");
   const bytes = fs.readFileSync(options.tracePath);
   const digest = createHash("sha256").update(bytes).digest("hex");
   if (digest !== options.traceSha256) throw new Error("trace SHA256 mismatch");
-  const files: FontFileDigests = new Map();
   const instances = joinInstances(
     collectState(readEvents(options.tracePath, options.sessionId), files),
   );
-  // 同じ物理フォントの複数イベントは、終了時まで同一性を維持できた場合だけ共有する。
-  try {
-    for (const [file, { stamp }] of files) {
-      if (fontFileStamp(file) !== stamp) throw new Error("font file identity differs");
-    }
-  } catch {
-    throw new Error("physical font file changed during trace validation");
-  }
+  files.verifyUnchanged();
   if (instances.length === 0) throw new Error("no joined retained-paint font instance");
   return {
     traceSha256: options.traceSha256,

@@ -13,7 +13,7 @@ import { type CatalogCase, loadFeatureCatalog, readExpectedState } from "./featu
 import { jsonResourceFiles, validateCatalogChromeCaptures } from "./fidelity-acceptance-cli";
 import { ImageComparisonSession } from "./image-comparison-session";
 import { sha256File } from "./reference-capture";
-import { ChromeExecutableValidation } from "./stage-score";
+import { ChromeEvidenceValidation } from "./stage-score";
 import {
   assertCatalogCaptureIdentity,
   assertCatalogStage90ConditionPlan,
@@ -40,14 +40,16 @@ test("Chrome executable validation binds the expected digest and physical genera
     fs.writeFileSync(executable, "browser");
     fs.writeFileSync(otherExecutable, "another");
     const digest = sha256File(executable);
-    const validation = new ChromeExecutableValidation();
-    validation.verify(executable, digest);
-    validation.verify(executable, digest);
-    expect(() => validation.verify(executable, "0".repeat(64))).toThrow("byte SHA differs");
-    expect(() => validation.verify(otherExecutable, digest)).toThrow("byte SHA differs");
+    const validation = new ChromeEvidenceValidation();
+    validation.verifyExecutable(executable, digest);
+    validation.verifyExecutable(executable, digest);
+    expect(() => validation.verifyExecutable(executable, "0".repeat(64))).toThrow(
+      "byte SHA differs",
+    );
+    expect(() => validation.verifyExecutable(otherExecutable, digest)).toThrow("byte SHA differs");
     validation.verifyUnchanged();
     fs.renameSync(otherExecutable, executable);
-    expect(() => validation.verify(executable, digest)).toThrow("executable changed");
+    expect(() => validation.verifyExecutable(executable, digest)).toThrow("executable changed");
     expect(() => validation.verifyUnchanged()).toThrow("executable changed");
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });

@@ -16,7 +16,7 @@ import {
   assertStrictHtml84ChromeReceipt,
   assertStrictHtml84KrrReceipt,
   assertStrictStage90Manifest,
-  ChromeExecutableValidation,
+  ChromeEvidenceValidation,
   type Html84ConditionIdentity,
   STAGE90_THRESHOLD,
   type StageViewport,
@@ -105,7 +105,7 @@ export function validateCatalogRawStage90Captures(
   planValue: JsonValue,
   planPathValue: string,
   catalogPath = "tests/fixtures/html/feature-catalog.json",
-  executables = new ChromeExecutableValidation(),
+  evidence = new ChromeEvidenceValidation(),
 ): CatalogRawStage90Result[] {
   const manifest = record(manifestValue, "catalog stage90 capture manifest");
   const plan = assertCatalogStage90ConditionPlan(planValue, catalogPath);
@@ -127,10 +127,10 @@ export function validateCatalogRawStage90Captures(
       manifest,
       nonces,
       comparisonSession,
-      executables,
+      evidence,
     );
   });
-  executables.verifyUnchanged();
+  evidence.verifyUnchanged();
   return results;
 }
 
@@ -286,7 +286,7 @@ function validateRawCaptureCondition(
   manifest: { [key: string]: JsonValue },
   nonces: Set<string>,
   comparisonSession: ImageComparisonSession,
-  executables?: ChromeExecutableValidation,
+  evidence?: ChromeEvidenceValidation,
 ): CatalogRawStage90Result {
   assertRawCaptureTuple(condition, capture, manifest);
   const identity = rawCaptureIdentity(condition, manifest);
@@ -304,7 +304,7 @@ function validateRawCaptureCondition(
     chromeReceiptPath,
     chromeReceiptSha256,
     identity,
-    executables,
+    evidence,
   );
   if (stableJson(krr.state) !== stableJson(chrome.state))
     throw new Error(`independent raw semantic state differs: ${condition.conditionId}`);

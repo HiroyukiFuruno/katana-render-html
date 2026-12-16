@@ -29,13 +29,13 @@ import {
   assertRelease95FeatureResultReportsComplete,
 } from "./interim-feature-results";
 import { sha256File } from "./reference-capture";
+import { ChromeEvidenceValidation } from "./stage-score";
 import {
   assertCatalogStage90ConditionPlan,
   assertStageScoreSuite,
   createCatalogStage90ConditionPlan,
   validateCatalogRawStage90Captures,
 } from "./stage-score-suite";
-import { ChromeExecutableValidation } from "./stage-score";
 import { tocBinaryFromBuildReport } from "./toc-fidelity";
 import {
   type CatalogStage90ChromeExecutablePin,
@@ -590,13 +590,13 @@ export function validateCatalogChromeCaptures(
   const { manifest, manifestPath, manifestSha256, plan, planPath, planSha256 } =
     readCatalogChromeInputs(captureManifestPath, conditionPlanPath);
   const captures = jsonRecords(manifest.conditions, "capture conditions");
-  const executables = new ChromeExecutableValidation();
+  const evidence = new ChromeEvidenceValidation();
   const scores = validateCatalogRawStage90Captures(
     manifest,
     JSON.parse(fs.readFileSync(planPath, "utf8")) as JsonValue,
     planPath,
     undefined,
-    executables,
+    evidence,
   );
   const fontProbe = validateCatalogFontProbe(manifest);
   const capturesById = new Map(
@@ -611,9 +611,9 @@ export function validateCatalogChromeCaptures(
     plan.conditions.map((condition) => condition.conditionId),
     captures,
     fontProbe,
-    executables,
+    evidence,
   );
-  executables.verifyUnchanged();
+  evidence.verifyUnchanged();
   const acceptance = catalogFontAcceptance(
     scores.map((score) => score.score),
     plan.conditions.length,
@@ -683,7 +683,7 @@ function validateCatalogFontEquivalence(
   conditionIds: readonly string[],
   captures: readonly { [key: string]: JsonValue }[],
   probe: CatalogFontProbeValidation,
-  executables: ChromeExecutableValidation,
+  evidence: ChromeEvidenceValidation,
 ): { established: boolean; rejected: Array<{ conditionId: string; reason: string }> } {
   const rejected: Array<{ conditionId: string; reason: string }> = [];
   if (conditionIds.length !== 84 || new Set(conditionIds).size !== conditionIds.length)
@@ -722,7 +722,7 @@ function validateCatalogFontEquivalence(
       responseCapture,
       probe,
       undefined,
-      executables,
+      evidence,
     );
     if (reason !== null) rejected.push({ conditionId, reason });
   }
@@ -773,7 +773,7 @@ function validateFontIdentityCondition(
   responseCapture: { [key: string]: JsonValue },
   probe: CatalogFontProbeValidation,
   reportInstanceDifference?: (difference: FontInstanceSetDifference) => void,
-  executables?: ChromeExecutableValidation,
+  evidence?: ChromeEvidenceValidation,
 ): string | null {
   try {
     assertFontIdentityRequestBinding(conditionId, capture, requestCapture, responseCapture, probe);
@@ -783,7 +783,7 @@ function validateFontIdentityCondition(
       requestCapture,
       responseCapture,
       reportInstanceDifference,
-      executables,
+      evidence,
     );
     return reason;
   } catch (error) {
@@ -845,7 +845,7 @@ function compareFontIdentityReceipts(
   requestCapture: { [key: string]: JsonValue },
   responseCapture: { [key: string]: JsonValue },
   reportInstanceDifference?: (difference: FontInstanceSetDifference) => void,
-  executables?: ChromeExecutableValidation,
+  evidence?: ChromeEvidenceValidation,
 ): string | null {
   const krr = readPinnedJsonRecord(
     jsonText(capture.krrReportPath, "KRR report path"),
@@ -869,21 +869,26 @@ function compareFontIdentityReceipts(
   const trace =
     chrome.traceBinding === undefined
       ? undefined
-      : readChromiumFontBinding(chrome.traceBinding, {
-          conditionId,
-          sourceSha256: jsonText(capture.sourceSha256, "condition source SHA"),
-          viewport: z
-            .object({ width: z.number(), height: z.number(), scale: z.number() })
-            .strict()
-            .parse(chrome.viewport),
-          browserExecutablePath: jsonText(chrome.browserExecutablePath, "Chrome executable"),
-          browserExecutableSha256: jsonText(
-            chrome.browserExecutableSha256,
-            "Chrome executable SHA",
-          ),
-          capturePath: jsonText(chrome.capturePath, "Chrome capture"),
-          captureSha256: jsonText(chrome.captureSha256, "Chrome capture SHA"),
-        }, executables ? (file, digest) => executables.verify(file, digest) : undefined);
+      : readChromiumFontBinding(
+          chrome.traceBinding,
+          {
+            conditionId,
+            sourceSha256: jsonText(capture.sourceSha256, "condition source SHA"),
+            viewport: z
+              .object({ width: z.number(), height: z.number(), scale: z.number() })
+              .strict()
+              .parse(chrome.viewport),
+            browserExecutablePath: jsonText(chrome.browserExecutablePath, "Chrome executable"),
+            browserExecutableSha256: jsonText(
+              chrome.browserExecutableSha256,
+              "Chrome executable SHA",
+            ),
+            capturePath: jsonText(chrome.capturePath, "Chrome capture"),
+            captureSha256: jsonText(chrome.captureSha256, "Chrome capture SHA"),
+          },
+          evidence ? (file, digest) => evidence.verifyExecutable(file, digest) : undefined,
+          evidence?.fontFiles,
+        );
   assertChromeObserverFontFaceBindings(
     requestCapture.observerFaces,
     jsonSelectedFonts(requestCapture.selectedFonts),
