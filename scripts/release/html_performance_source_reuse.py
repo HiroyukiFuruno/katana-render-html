@@ -63,11 +63,11 @@ PUBLICATION_MEASURED_HEAD = "2fd9adb46a9323195b5db491b1988dba7a4229fc"
 PUBLICATION_SOURCE_HASHES = {
     PUBLICATION_WORKFLOW: (
         "0ded7928f278405a27056e8cae990c3cfc8590358bb1104ce92eb4ba5a8ca94a",
-        "c9dd16f0e418761d882de7f4e46e30ed776608be122c85eba8cc69fb5ad7aa57",
+        "a5201392d0a4ef0bdc2ab48077293d7ad308f7f917a00bcec1ea6e3806372667",
     ),
     PUBLICATION_REUSE_TEST: (
         "c12bd9dc4470bb4b04a257880ffdecbc2955e1af78a1a652289e364d62947613",
-        "4b69fe0f6dcf30f11074c08f9ec8fd4da40ce6ca5b5a28d4704cfa8cffb38c58",
+        "dc2474952c4afbd948ae33e8aff5ac0d53b2acff3620d7e408fd202f5a5cd627",
     ),
     "scripts/release/html_performance_fresh_reference.py": (
         "a876747baa75ec3bcc01bf21cff1eb18dc86aee27ff3274cf1eba2e0363e6de6",
@@ -1031,7 +1031,7 @@ def known_auth_program_change(path: str, old: bytes, current: bytes) -> bool:
 
 
 # この定数だけをゼロへ正規化してモジュール全体を固定する。
-SELF_MODULE_CANONICAL_SHA256 = "b193930dad6d0a02416977e96430dc1466cc85ea78ef5ef8679853a5fb3d06d5"
+SELF_MODULE_CANONICAL_SHA256 = "5d0e61a4ed4749a3cbafdde876278081519c5a441250f5151639a7a6c4dce237"
 SAME_BINARY_REVIEWED_BASE = "81570a15263b2d47206c2d953e8721f55e255eb3"
 SAME_BINARY_REVIEWED_ADDITIONS: dict[str, tuple[str, int]] = {
     "scripts/build/cargo_capacity_guard_root_scope_test.py":

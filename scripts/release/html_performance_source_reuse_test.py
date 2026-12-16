@@ -19,7 +19,7 @@ class PublicationGateSourceReuseTest(unittest.TestCase):
     def test_workflow_hash_pair_matches_the_checked_in_pin_change(self) -> None:
         workflow = Path(__file__).resolve().parents[2] / reuse.PUBLICATION_WORKFLOW
         current = workflow.read_bytes()
-        new = b"ada4b7a53a82b47bbddd8d8598c2a958b527c69b"
+        new = b"43869dc7503b3212cf2e4fb6a0dc77688b51cec3"
         old = b"2765ac952d87cb28230fb8e02e18b4899d649bcb"
         self.assertEqual(current.count(new), 1)
         previous = current.replace(new, old, 1)
