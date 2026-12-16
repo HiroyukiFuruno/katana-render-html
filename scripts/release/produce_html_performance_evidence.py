@@ -2388,8 +2388,8 @@ def produce_candidate_build_proof(root: Path, output: Path, capacity_document: P
     }
 
 
-def inventory(path: Path) -> gate.JsonObject:
-    return inventory_ops.inventory(path)
+def inventory(path: Path, *, digest_cache: inventory_ops.DigestCache | None = None) -> gate.JsonObject:
+    return inventory_ops.inventory(path, digest_cache=digest_cache)
 
 
 def file_state(path: Path) -> gate.JsonObject:
@@ -2413,31 +2413,35 @@ def _live_checkout(root: Path, log_directory: Path) -> gate.JsonObject:
 @overload
 def context(root: Path, target: Path, input_paths: Sequence[Path], log_directory: Path, *,
             git_query: gate.GitQuery | None = None,
+            digest_cache: inventory_ops.DigestCache | None = None,
             epoch_origin: None = None) -> ContextSnapshot: ...
 
 
 @overload
 def context(root: Path, target: Path, input_paths: Sequence[Path], log_directory: Path, *,
             git_query: gate.GitQuery | None = None,
+            digest_cache: inventory_ops.DigestCache | None = None,
             epoch_origin: FixedEpochContextInput) -> EpochContextSnapshot: ...
 
 
 def context(root: Path, target: Path, input_paths: Sequence[Path], log_directory: Path,
             *, git_query: gate.GitQuery | None = None,
+            digest_cache: inventory_ops.DigestCache | None = None,
             epoch_origin: FixedEpochContextInput | None = None) -> ContextSnapshot | EpochContextSnapshot:
     if epoch_origin is not None:
         return _epoch_context(root, target, input_paths, log_directory, epoch_origin,
-                              git_query=git_query)
+                              git_query=git_query, digest_cache=digest_cache)
     cargo_home = Path(os.environ.get("CARGO_HOME", str(Path.home() / ".cargo"))).resolve()
-    registry = inventory(cargo_home / "registry")
-    cache = inventory(target)
+    registry = inventory(cargo_home / "registry", digest_cache=digest_cache)
+    cache = inventory(target, digest_cache=digest_cache)
     scope = {"registry": str(cargo_home / "registry"), "target": str(target)}
     return {"source": source(root, git_query=git_query), "inputs": [file_state(p) for p in input_paths], "registry": registry, "cache": cache, "cacheUnion": {"registry": registry, "target": cache}, "scope": scope, "config": [file_state(p) for p in (root / ".cargo/config.toml", root / ".cargo/config", cargo_home / "config.toml", cargo_home / "config")], "preference": file_state(Path.home() / ".CFUserTextEncoding"), "toolContext": {"rustc": command(["rustc", "-vV"], text=True, role="tool-query", log_directory=log_directory), "cargo": command(["cargo", "-vV"], text=True, role="tool-query", log_directory=log_directory), "platform": platform.platform(), "cpuCount": os.cpu_count(), "environmentSha256": _environment_sha256(os.environ)}}
 
 
 def _epoch_context(root: Path, target: Path, input_paths: Sequence[Path], log_directory: Path,
                    origin: FixedEpochContextInput, *,
-                   git_query: gate.GitQuery | None) -> EpochContextSnapshot:
+                   git_query: gate.GitQuery | None,
+                   digest_cache: inventory_ops.DigestCache | None = None) -> EpochContextSnapshot:
     def authenticate() -> remote_evidence.FixedEpochCandidateOrigin:
         return remote_evidence.validate_fixed_epoch_candidate_origin(
             origin["directory"], root, origin["manifest_sha256"], origin["artifact_path"],
@@ -2465,8 +2469,8 @@ def _epoch_context(root: Path, target: Path, input_paths: Sequence[Path], log_di
                  gate._text(fixed_snapshot.get("sha256"), "fixed snapshot SHA"))
     live = _live_checkout(root, log_directory)
     cargo_home = Path(os.environ.get("CARGO_HOME", str(Path.home() / ".cargo"))).resolve()
-    registry = inventory(cargo_home / "registry")
-    cache = inventory(target)
+    registry = inventory(cargo_home / "registry", digest_cache=digest_cache)
+    cache = inventory(target, digest_cache=digest_cache)
     tools: ToolContext = {
         "rustc": command(["rustc", "-vV"], text=True, role="tool-query", log_directory=log_directory),
         "cargo": command(["cargo", "-vV"], text=True, role="tool-query", log_directory=log_directory),
@@ -3967,10 +3971,13 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
             gate.require(artifacts.get("baseline") == reference_wrapper_pin
                          and artifacts.get("candidate") == origin_artifact,
                          "empty epoch build roles differ")
-    before_context = (context(root, target, input_paths, lifecycle, git_query=git_query)
+    # 同じ実行内で物理属性が一致する生成物だけ、終点検査で開始時のハッシュを再利用する。
+    digest_cache: inventory_ops.DigestCache = {}
+    before_context = (context(root, target, input_paths, lifecycle, git_query=git_query,
+                              digest_cache=digest_cache)
                       if fixed_epoch is None else
                       context(root, target, input_paths, lifecycle, git_query=git_query,
-                              epoch_origin=fixed_epoch))
+                              epoch_origin=fixed_epoch, digest_cache=digest_cache))
     if reference_environment is not None:
         from html_performance_frozen_projection import validate_measurement_environment
 
@@ -4254,10 +4261,11 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
             )
             retention_diagnostics.append(diagnostic)
             print(json.dumps({"retentionDiagnostic": diagnostic}), file=sys.stderr, flush=True)
-    after_context = (context(root, target, input_paths, lifecycle, git_query=git_query)
+    after_context = (context(root, target, input_paths, lifecycle, git_query=git_query,
+                             digest_cache=digest_cache)
                      if fixed_epoch is None else
                      context(root, target, input_paths, lifecycle, git_query=git_query,
-                             epoch_origin=fixed_epoch))
+                             epoch_origin=fixed_epoch, digest_cache=digest_cache))
     if resumed_receipt is not None and resumed_bundle is not None:
         _validate_resume_batch(
             resumed_receipt, resumed_bundle, resumed_attempts, head=head, source=initial,
