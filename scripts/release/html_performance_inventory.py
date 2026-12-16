@@ -40,17 +40,22 @@ def _file_row(path: Path, root: Path, cache: DigestCache | None = None) -> gate.
     before = _stamp(path)
     if not stat.S_ISREG(before[2]):
         raise ValueError("inventory member changed from regular file")
+    digest = checked_digest(path, before, cache)
+    return {
+        "path": str(path.relative_to(root)),
+        "sha256": digest,
+        "size": before[3],
+    }
+
+
+def checked_digest(path: Path, before: FileStamp, cache: DigestCache | None) -> str:
     previous = cache.get(path) if cache is not None else None
     digest = previous[1] if previous is not None and previous[0] == before else gate.sha256(path)
     if before != _stamp(path):
         raise ValueError("inventory file changed during hash")
     if cache is not None:
         cache[path] = (before, digest)
-    return {
-        "path": str(path.relative_to(root)),
-        "sha256": digest,
-        "size": before[3],
-    }
+    return digest
 
 
 def inventory(path: Path, *, digest_cache: DigestCache | None = None) -> gate.JsonObject:

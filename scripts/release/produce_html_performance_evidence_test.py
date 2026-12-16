@@ -4033,6 +4033,7 @@ class WorkerAttemptContractTest(unittest.TestCase):
     def test_worker_attempt_records_are_unique_across_arms_and_pairs(self) -> None:
         with patch.object(producer, "await_quiet", return_value=host_load.Probe(0.1, 1.0, 1.0, 0, cpu_times(10.0, 90.0))), \
              patch.object(host_load, "finish", return_value=(0.1, 1.0, cpu_times(10.0, 90.0))), \
+             patch.object(gate, "sha256", wraps=gate.sha256) as digest, \
              patch.object(producer, "_measurement_command",
                           side_effect=self.command_result()) as run:
             for arm in ("baseline", "candidate"):
@@ -4049,6 +4050,7 @@ class WorkerAttemptContractTest(unittest.TestCase):
         self.assertEqual(len(saved), 4)
         self.assertEqual(len({path.parent for path in saved}), 4)
         self.assertEqual(len(run.call_args_list), 4)
+        self.assertEqual(sum(call.args == (self.binary,) for call in digest.call_args_list), 4)
 
     def test_pre_worker_binary_mismatch_is_recorded_without_launch(self) -> None:
         self.binary.write_bytes(b"changed before worker")

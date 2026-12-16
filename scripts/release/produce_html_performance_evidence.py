@@ -2567,12 +2567,15 @@ def write_exclusive(path: Path, value: object) -> FilePin:
     return {"path": str(path.resolve()), "sha256": gate.sha256(path)}
 
 
-def binary_sha_or_none(path: Path) -> str | None:
+def binary_sha_or_none(path: Path, cache: inventory_ops.DigestCache) -> str | None:
     try:
-        if path.is_symlink() or path.resolve() != path:
+        if path.resolve(strict=True) != path:
             return None
-        return gate.sha256(path)
-    except (OSError, RuntimeError):
+        before = inventory_ops._stamp(path)
+        if not stat.S_ISREG(before[2]):
+            return None
+        return inventory_ops.checked_digest(path, before, cache)
+    except (OSError, RuntimeError, ValueError):
         return None
 
 
@@ -2708,7 +2711,9 @@ def observe_worker_attempt(
     load_before = probe.before
     gate.require(math.isfinite(load_before) and 0 <= load_before <= MAX_WORKER_LOAD,
                  "worker pre-load did not reach quiet limit")
-    binary_before = binary_sha_or_none(build.binary)
+    # 同じ試行の前後でバイナリ全体を二度読まず、変更時は改めてハッシュを取得する。
+    binary_cache: inventory_ops.DigestCache = {}
+    binary_before = binary_sha_or_none(build.binary, binary_cache)
     if binary_before != build.binary_sha256:
         return WorkerAttemptObservation({
             "sample": sample, "attempt": attempt, "loadRatioBefore": load_before,
@@ -2761,7 +2766,7 @@ def observe_worker_attempt(
                 during_seconds, during_times = caught.interval_seconds, caught.times
             if error is None and not isinstance(caught, host_load.NoObservation):
                 error = caught
-    binary_after = binary_sha_or_none(build.binary)
+    binary_after = binary_sha_or_none(build.binary, binary_cache)
     record: gate.JsonObject = {
         "sample": sample, "attempt": attempt, "loadRatioBefore": load_before,
         "loadRatioAfter": load_after,
