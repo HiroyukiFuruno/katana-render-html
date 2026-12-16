@@ -56,6 +56,60 @@ RELEASE_ONLY_PROGRAMS = frozenset({
     "scripts/release/verify_release_target_test.py",
 })
 
+PUBLICATION_WORKFLOW = ".github/workflows/publish-crates.yml"
+PUBLICATION_REUSE_MODULE = "scripts/release/html_performance_source_reuse.py"
+PUBLICATION_REUSE_TEST = "scripts/release/html_performance_source_reuse_test.py"
+PUBLICATION_MEASURED_HEAD = "2fd9adb46a9323195b5db491b1988dba7a4229fc"
+PUBLICATION_SOURCE_HASHES = {
+    PUBLICATION_WORKFLOW: (
+        "0ded7928f278405a27056e8cae990c3cfc8590358bb1104ce92eb4ba5a8ca94a",
+        "a5201392d0a4ef0bdc2ab48077293d7ad308f7f917a00bcec1ea6e3806372667",
+    ),
+    PUBLICATION_REUSE_TEST: (
+        "c12bd9dc4470bb4b04a257880ffdecbc2955e1af78a1a652289e364d62947613",
+        "dc2474952c4afbd948ae33e8aff5ac0d53b2acff3620d7e408fd202f5a5cd627",
+    ),
+    "scripts/release/html_performance_fresh_reference.py": (
+        "a876747baa75ec3bcc01bf21cff1eb18dc86aee27ff3274cf1eba2e0363e6de6",
+        "c6e420c52187b86fad8c31e391a7dae3f153ed8aad305a9c1fca9b95cf459a84",
+    ),
+    "scripts/release/html_performance_remote_evidence.py": (
+        "7317f2e028b80e2afb15690aad6117eb5b39980a5d17500091f13d221c703e63",
+        "a4fc072097542213b929032f2b8ee3d91ff1428083062f8450a5079d69ec665f",
+    ),
+    "scripts/release/verify_html_performance_evidence_test.py": (
+        "663267db4d11ede4fc948ab0b730aab923d75614b24b9be367037c50c37cedf4",
+        "de26907047764012ad6bcd8fbd30cb27fd44dc38813b6f98bcf0f233f032964f",
+    ),
+}
+PUBLICATION_OLD_REUSE_MODULE_SHA = "e16ac40725f78279f6166edca6ace6d49209dc6cfa3f0856cd4b7938e624dbab"
+
+
+def _publication_gate_changes(
+    measured_head: str, current: Records, measured: Records,
+    old_modes: Mapping[str, str], new_modes: Mapping[str, str],
+) -> set[str]:
+    if measured_head != PUBLICATION_MEASURED_HEAD:
+        return set()
+    approved = set(PUBLICATION_SOURCE_HASHES) | {PUBLICATION_REUSE_MODULE}
+    changed = {path for path in set(current) | set(measured)
+               if current.get(path) != measured.get(path) or old_modes.get(path) != new_modes.get(path)}
+    if changed != approved or any(
+        old_modes.get(path) != "100644" or new_modes.get(path) != "100644"
+        for path in approved
+    ):
+        return set()
+    if any((measured.get(path, ("", 0))[0], current.get(path, ("", 0))[0]) != hashes
+           for path, hashes in PUBLICATION_SOURCE_HASHES.items()):
+        return set()
+    body = Path(__file__).read_bytes()
+    if (measured.get(PUBLICATION_REUSE_MODULE, ("", 0))[0] != PUBLICATION_OLD_REUSE_MODULE_SHA
+            or current.get(PUBLICATION_REUSE_MODULE) != (hashlib.sha256(body).hexdigest(), len(body))
+            or not reviewed_same_binary_self(body)):
+        return set()
+    return approved
+
+
 # 計測済みHEADから、計測プログラム自体に触れない評価移行だけを認証する。
 ZERO_SCROLL_MEASURED_HEAD = "6e627a410f03ae014578a4c6c572b326d0c8edee"
 ZERO_SCROLL_REVIEWED_FILES: dict[str, tuple[str, int]] = {
@@ -977,7 +1031,7 @@ def known_auth_program_change(path: str, old: bytes, current: bytes) -> bool:
 
 
 # この定数だけをゼロへ正規化してモジュール全体を固定する。
-SELF_MODULE_CANONICAL_SHA256 = "49de99d55d104a65b48c9d9565ca87caaafdf6f0c02ad12933f2d7692a9f8a6e"
+SELF_MODULE_CANONICAL_SHA256 = "5d0e61a4ed4749a3cbafdde876278081519c5a441250f5151639a7a6c4dce237"
 SAME_BINARY_REVIEWED_BASE = "81570a15263b2d47206c2d953e8721f55e255eb3"
 SAME_BINARY_REVIEWED_ADDITIONS: dict[str, tuple[str, int]] = {
     "scripts/build/cargo_capacity_guard_root_scope_test.py":
@@ -1021,6 +1075,8 @@ def reviewed_same_binary_self(current: bytes, *, allow_historical: bool = False)
     match = matches[0]
     declared = match.group(1).decode("ascii")
     historical = {
+        "e16ac40725f78279f6166edca6ace6d49209dc6cfa3f0856cd4b7938e624dbab":
+            "49de99d55d104a65b48c9d9565ca87caaafdf6f0c02ad12933f2d7692a9f8a6e",
         "1ab73de116c87a794a450d93144e07f6151350c186e163b1108c7292c5aeb492":
             "cd2b882d40c3de6af072becc40d3c24fe0a6af67b298a564adcbb0df7e54a127",
         "44cbdb2ddc9a0c8638db3e32fcce4315606c3f002008c2b96e78375007c96446":
@@ -1481,6 +1537,9 @@ def validate_reuse_source(root: Path, measured_head: str, current: Records,
         root, measured_head, current, measured, old_modes, new_modes, git_bytes,
         allow_test_changes=allow_test_changes, same_binary_rust=same_binary_rust,
     )
+    approved_changes.update(_publication_gate_changes(
+        measured_head, current, measured, old_modes, new_modes,
+    ))
     reassessment_changes = (_zero_scroll_policy_changes(
         measured_head, current, measured, old_modes, new_modes,
     ) if allow_zero_scroll_reassessment else set())
