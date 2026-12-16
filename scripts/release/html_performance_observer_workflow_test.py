@@ -131,14 +131,46 @@ class ObserverWorkflowTest(unittest.TestCase):
         self.assertIn('"$OBSERVER_EXECUTABLE" "$OBSERVER_SHA256" true "$layout $navigation $table"', precheck_text)
         self.assertIn('if report["testedConditionIds"] != sys.argv[2:]:', precheck_text)
         self.assertIn('if rejections:', precheck_text)
-        self.assertIn("runs-on: xcode-27", job)
-        self.assertIn("needs: native", job)
+        self.assertIn("&& 'macos-26' || 'xcode-27' }}", job)
+        self.assertIn("needs: [native, performance-proof-routing]", job)
         self.assertIn("actions: read", job)
         self.assertIn("contents: read", job)
         self.assertNotIn("contents: write", job)
         self.assertIn("attestations: write", job)
         self.assertIn("id-token: write", job)
         self.assertIn("needs: [native, visual-fidelity, paired-performance]", workflow_job(workflow, "preflight"))
+
+    def test_only_current_verified_proof_selects_the_reuse_runner(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/html-native.yml").read_text(encoding="utf8")
+        router = workflow_job(workflow, "performance-proof-routing")
+        paired = workflow_job(workflow, "paired-performance")
+        condition = (
+            "needs.performance-proof-routing.result == 'success' && "
+            "needs.performance-proof-routing.outputs.reuse == 'true'"
+        )
+        self.assertIn("runs-on: macos-26", router)
+        self.assertIn("continue-on-error: true", router)
+        self.assertIn("reuse: ${{ steps.local_proof.outputs.reuse }}", router)
+        self.assertNotIn(": write", router)
+        self.assertIn(
+            "runs-on: ${{ " + condition + " && 'macos-26' || 'xcode-27' }}", paired,
+        )
+        self.assertIn("!cancelled() && needs.native.result == 'success'", paired)
+        route_steps = {step.get("name"): step for step in workflow_steps(router)}
+        steps = {step.get("name"): step for step in workflow_steps(paired)}
+        proof_name = "Verify optional local HTML performance evidence"
+        guard_name = "Require the routed local evidence to remain valid"
+        self.assertEqual(route_steps[proof_name], steps[proof_name])
+        self.assertEqual(steps[guard_name]["if"], condition)
+        self.assertNotIn("continue-on-error", steps[guard_name])
+        self.assertEqual(
+            steps[guard_name]["run"],
+            'test "$PROOF_OUTCOME" = success && test "$CURRENT_REUSE" = true',
+        )
+        order = list(steps)
+        self.assertLess(order.index(proof_name), order.index(guard_name))
+        self.assertLess(order.index(guard_name), order.index("Install Rust toolchain"))
 
     def test_owner_visual_fidelity_and_interaction_are_required_by_preflight(self) -> None:
         root = Path(__file__).resolve().parents[2]

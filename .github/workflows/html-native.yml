@@ -166,17 +166,92 @@ jobs:
           path: tmp/html-interaction-suite
           if-no-files-found: error
 
+  performance-proof-routing:
+    name: Select a runner for verified HTML performance evidence
+    if: >-
+      github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-26
+    timeout-minutes: 12
+    continue-on-error: true
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      reuse: ${{ steps.local_proof.outputs.reuse }}
+    steps:
+      - name: Checkout exact measurement source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - name: Record actual source HEAD
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          python3 -c 'import tomllib; print("version=" + tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])' >> "$GITHUB_OUTPUT"
+      - name: Resolve release performance policy
+        id: policy
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.source.outputs.version }}
+        run: |
+          set -euo pipefail
+          mode="$(bash scripts/release/html-performance-publication-mode.sh "$RELEASE_VERSION")"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Install locked Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Install JavaScript dependencies and validation package
+        run: bun install --frozen-lockfile
+      - name: Verify optional local HTML performance evidence
+        id: local_proof
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          POLICY_MODE: ${{ steps.policy.outputs.mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          visual_args=()
+          if [[ "$POLICY_MODE" == deferred-to-issue-106 ]]; then
+            visual_args+=(--visual)
+          fi
+          python3 scripts/release/local_html_performance_evidence.py \
+            --repository "$GITHUB_REPOSITORY" --verify --pr "$PR_NUMBER" \
+            --base "$PR_BASE_SHA" --head "$PR_HEAD_SHA" ${visual_args[@]+"${visual_args[@]}"}
+
   paired-performance:
     name: Native paired HTML time and RSS nonregression
-    needs: native
+    needs: [native, performance-proof-routing]
     if: >-
-      needs.native.result == 'success' &&
+      !cancelled() && needs.native.result == 'success' &&
       ((github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') ||
       (github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
       github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository))
     # 固定観測器が実フォントを識別できるmacOS 27のApple Siliconランナーを使用する。
-    runs-on: xcode-27
+    runs-on: ${{ needs.performance-proof-routing.result == 'success' && needs.performance-proof-routing.outputs.reuse == 'true' && 'macos-26' || 'xcode-27' }}
     timeout-minutes: 360
     permissions:
       actions: read
@@ -266,6 +341,12 @@ jobs:
       - name: Report local HTML visual evidence
         if: steps.policy.outputs.mode == 'deferred-to-issue-106' && steps.local_proof.outcome == 'success' && steps.local_proof.outputs.reuse == 'true'
         run: echo 'HTML visual and font evidence reused; performance remains deferred to issue #106.'
+      - name: Require the routed local evidence to remain valid
+        if: needs.performance-proof-routing.result == 'success' && needs.performance-proof-routing.outputs.reuse == 'true'
+        env:
+          CURRENT_REUSE: ${{ steps.local_proof.outputs.reuse }}
+          PROOF_OUTCOME: ${{ steps.local_proof.outcome }}
+        run: test "$PROOF_OUTCOME" = success && test "$CURRENT_REUSE" = true
       - name: Install Rust toolchain
         if: steps.local_proof.outcome != 'success' || steps.local_proof.outputs.reuse != 'true'
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable

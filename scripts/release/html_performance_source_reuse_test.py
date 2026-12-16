@@ -47,6 +47,27 @@ class PublicationGateSourceReuseTest(unittest.TestCase):
         self.assertEqual(reuse._publication_gate_changes("0" * 40, current, measured, modes, modes), set())
 
 
+    def test_runner_routing_admits_only_the_complete_reviewed_cohort(self) -> None:
+        module = reuse.PUBLICATION_REUSE_MODULE
+        body = Path(reuse.__file__).read_bytes()
+        cohort = reuse.PUBLICATION_ROUTED_SOURCE_HASHES
+        measured = {path: (pair[0], 10) for path, pair in cohort.items()}
+        measured[module] = (reuse.PUBLICATION_OLD_REUSE_MODULE_SHA, 10)
+        current = {path: (pair[1], 10) for path, pair in cohort.items()}
+        current[module] = (hashlib.sha256(body).hexdigest(), len(body))
+        modes = dict.fromkeys(measured, "100644")
+        head = reuse.PUBLICATION_MEASURED_HEAD
+        self.assertEqual(reuse._publication_gate_changes(head, current, measured, modes, modes), set(modes))
+        for path in set(cohort) - set(reuse.PUBLICATION_SOURCE_HASHES):
+            with self.subTest(path=path):
+                changed = {**current, path: ("0" * 64, 10)}
+                self.assertEqual(reuse._publication_gate_changes(head, changed, measured, modes, modes), set())
+        self.assertEqual(
+            reuse._publication_gate_changes(head, {**current, "src/lib.rs": ("f" * 64, 7)}, measured, modes, modes),
+            set(),
+        )
+
+
 def git(root: Path, *args: str) -> str:
     return subprocess.check_output(["git", "-C", str(root), *args], text=True)
 
