@@ -1009,17 +1009,18 @@ def write_transport_bundle(bundle: Path, head: str, refs: Sequence[FilePin],
     destination_root = bundle if staging is None else staging / "bundle"
     if staging is not None and (bundle.exists() or bundle.is_symlink()):
         raise FileExistsError(bundle)
+    darwin = platform.system() == "Darwin"
     with _transport_output_directory(destination_root):
         for index, ref in enumerate(unique.values()):
             original = (source_paths or {}).get(ref["path"], Path(ref["path"]))
-            if source_paths is not None and ref["path"] in source_paths:
-                _pinned_file(original, ref["sha256"])
             relative = f"payload/{index}/{original.name}"
             destination = destination_root / relative
             destination.parent.mkdir(parents=True)
-            if platform.system() == "Darwin":
+            if darwin:
                 _clone_transport_file(original, destination, ref["sha256"])
             else:
+                if source_paths is not None and ref["path"] in source_paths:
+                    _pinned_file(original, ref["sha256"])
                 shutil.copyfile(original, destination)
             os.chmod(destination, stat.S_IMODE(original.stat().st_mode))
             transport_files.append({"originalPath": ref["path"], "relativePath": relative,
@@ -1337,7 +1338,7 @@ def _checked_requested_ids(
 
 def _select_batch_rows(
     rows: Sequence[gate.JsonObject], completed_ids: set[str], limit: int | None,
-    condition_ids: Sequence[str] | None = None,
+    condition_ids: Sequence[str] | None = None, *, partial_condition_id: str | None = None,
 ) -> list[gate.JsonObject]:
     ids = [_row_condition_id(row) for row in rows]
     gate.require(len(ids) == len(set(ids)), "measurement condition ids are duplicated")
@@ -1352,6 +1353,11 @@ def _select_batch_rows(
     remaining = [row for row in rows
                  if _row_condition_id(row) not in completed_ids
                  and (selected is None or _row_condition_id(row) in selected)]
+    if partial_condition_id is not None:
+        matching = [index for index, row in enumerate(remaining)
+                    if _row_condition_id(row) == partial_condition_id]
+        gate.require(len(matching) == 1, "resume the interrupted condition first")
+        remaining.insert(0, remaining.pop(matching[0]))
     return remaining if limit is None else remaining[:limit]
 
 
@@ -1462,11 +1468,20 @@ def _verify_and_seal_catalog_batch(
 
         current_bundle = gate.Bundle(bundle)
         validated_builds: Mapping[str, gate.JsonObject] | None = None
+        shared_source: gate.SharedCurrentSource | None = None
+        shared_before: gate.JsonObject | None = None
         if attempts and not diagnostic and epoch_origin is None:
             first_expected = current_bundle.json(attempts[0]["expected"])
             validated_builds = gate.validate_expected_builds(
                 current_bundle, root, first_expected, git_query=git_query,
             )
+            if complete_ids:
+                shared_before = current_bundle.json(gate.fixed_source_pair(first_expected)["before"])
+                shared_source = gate.SharedCurrentSource(
+                    root, gate._text(shared_before.get("head"), "source HEAD"),
+                    gate.current_source(root, shared_before, git_query=git_query),
+                    Path(gate._text(shared_before.get("root"), "source root")),
+                )
         complete = set(complete_ids)
         completed_attempts = []
         for attempt in attempts:
@@ -1478,10 +1493,14 @@ def _verify_and_seal_catalog_batch(
                 gate.validate_attempt(
                     current_bundle, root, dict(attempt), git_query=git_query,
                     validated_builds=validated_builds,
+                    shared_source=shared_source,
                     memory_policy_version=memory_policy.CURRENT_ACCEPTANCE_POLICY_VERSION,
                 )
                 completed_attempts.append(attempt)
         _verify_completed_host_load(current_bundle, root, completed_attempts, git_query=git_query)
+        if shared_source is not None and shared_before is not None:
+            gate.require(gate.current_source(root, shared_before, git_query=git_query) == shared_source.records,
+                         "source changed during batch validation")
         if batch_failure is not None:
             _seal_failed_batch(batch_failure, tracked_seal, summary)
         tracked_seal()
@@ -1510,8 +1529,13 @@ def _completed_batch_ids(
     resumed_ids: Iterable[str], planned_rows: Sequence[gate.JsonObject],
     completed_rows: Sequence[gate.JsonObject],
     results: Sequence[tuple[Path, ExpectedPerformance, gate.JsonObject, FilePin]],
+    *, host_load_skipped_ids: frozenset[str] = frozenset(),
 ) -> list[str]:
-    gate.require(list(completed_rows) == list(planned_rows[:len(completed_rows)]),
+    gate.require(host_load_skipped_ids <= {_row_condition_id(row) for row in planned_rows},
+                 "host-load skipped rows were not planned")
+    eligible_rows = [row for row in planned_rows
+                     if _row_condition_id(row) not in host_load_skipped_ids]
+    gate.require(list(completed_rows) == eligible_rows[:len(completed_rows)],
                  "batch completed rows are not a planned prefix")
     gate.require(len(completed_rows) == len(results),
                  "batch completed rows differ from measured results")
@@ -2364,8 +2388,8 @@ def produce_candidate_build_proof(root: Path, output: Path, capacity_document: P
     }
 
 
-def inventory(path: Path) -> gate.JsonObject:
-    return inventory_ops.inventory(path)
+def inventory(path: Path, *, digest_cache: inventory_ops.DigestCache | None = None) -> gate.JsonObject:
+    return inventory_ops.inventory(path, digest_cache=digest_cache)
 
 
 def file_state(path: Path) -> gate.JsonObject:
@@ -2389,31 +2413,35 @@ def _live_checkout(root: Path, log_directory: Path) -> gate.JsonObject:
 @overload
 def context(root: Path, target: Path, input_paths: Sequence[Path], log_directory: Path, *,
             git_query: gate.GitQuery | None = None,
+            digest_cache: inventory_ops.DigestCache | None = None,
             epoch_origin: None = None) -> ContextSnapshot: ...
 
 
 @overload
 def context(root: Path, target: Path, input_paths: Sequence[Path], log_directory: Path, *,
             git_query: gate.GitQuery | None = None,
+            digest_cache: inventory_ops.DigestCache | None = None,
             epoch_origin: FixedEpochContextInput) -> EpochContextSnapshot: ...
 
 
 def context(root: Path, target: Path, input_paths: Sequence[Path], log_directory: Path,
             *, git_query: gate.GitQuery | None = None,
+            digest_cache: inventory_ops.DigestCache | None = None,
             epoch_origin: FixedEpochContextInput | None = None) -> ContextSnapshot | EpochContextSnapshot:
     if epoch_origin is not None:
         return _epoch_context(root, target, input_paths, log_directory, epoch_origin,
-                              git_query=git_query)
+                              git_query=git_query, digest_cache=digest_cache)
     cargo_home = Path(os.environ.get("CARGO_HOME", str(Path.home() / ".cargo"))).resolve()
-    registry = inventory(cargo_home / "registry")
-    cache = inventory(target)
+    registry = inventory(cargo_home / "registry", digest_cache=digest_cache)
+    cache = inventory(target, digest_cache=digest_cache)
     scope = {"registry": str(cargo_home / "registry"), "target": str(target)}
     return {"source": source(root, git_query=git_query), "inputs": [file_state(p) for p in input_paths], "registry": registry, "cache": cache, "cacheUnion": {"registry": registry, "target": cache}, "scope": scope, "config": [file_state(p) for p in (root / ".cargo/config.toml", root / ".cargo/config", cargo_home / "config.toml", cargo_home / "config")], "preference": file_state(Path.home() / ".CFUserTextEncoding"), "toolContext": {"rustc": command(["rustc", "-vV"], text=True, role="tool-query", log_directory=log_directory), "cargo": command(["cargo", "-vV"], text=True, role="tool-query", log_directory=log_directory), "platform": platform.platform(), "cpuCount": os.cpu_count(), "environmentSha256": _environment_sha256(os.environ)}}
 
 
 def _epoch_context(root: Path, target: Path, input_paths: Sequence[Path], log_directory: Path,
                    origin: FixedEpochContextInput, *,
-                   git_query: gate.GitQuery | None) -> EpochContextSnapshot:
+                   git_query: gate.GitQuery | None,
+                   digest_cache: inventory_ops.DigestCache | None = None) -> EpochContextSnapshot:
     def authenticate() -> remote_evidence.FixedEpochCandidateOrigin:
         return remote_evidence.validate_fixed_epoch_candidate_origin(
             origin["directory"], root, origin["manifest_sha256"], origin["artifact_path"],
@@ -2441,8 +2469,8 @@ def _epoch_context(root: Path, target: Path, input_paths: Sequence[Path], log_di
                  gate._text(fixed_snapshot.get("sha256"), "fixed snapshot SHA"))
     live = _live_checkout(root, log_directory)
     cargo_home = Path(os.environ.get("CARGO_HOME", str(Path.home() / ".cargo"))).resolve()
-    registry = inventory(cargo_home / "registry")
-    cache = inventory(target)
+    registry = inventory(cargo_home / "registry", digest_cache=digest_cache)
+    cache = inventory(target, digest_cache=digest_cache)
     tools: ToolContext = {
         "rustc": command(["rustc", "-vV"], text=True, role="tool-query", log_directory=log_directory),
         "cargo": command(["cargo", "-vV"], text=True, role="tool-query", log_directory=log_directory),
@@ -2539,12 +2567,15 @@ def write_exclusive(path: Path, value: object) -> FilePin:
     return {"path": str(path.resolve()), "sha256": gate.sha256(path)}
 
 
-def binary_sha_or_none(path: Path) -> str | None:
+def binary_sha_or_none(path: Path, cache: inventory_ops.DigestCache) -> str | None:
     try:
-        if path.is_symlink() or path.resolve() != path:
+        if path.resolve(strict=True) != path:
             return None
-        return gate.sha256(path)
-    except (OSError, RuntimeError):
+        before = inventory_ops._stamp(path)
+        if not stat.S_ISREG(before[2]):
+            return None
+        return inventory_ops.checked_digest(path, before, cache)
+    except (OSError, RuntimeError, ValueError):
         return None
 
 
@@ -2680,7 +2711,9 @@ def observe_worker_attempt(
     load_before = probe.before
     gate.require(math.isfinite(load_before) and 0 <= load_before <= MAX_WORKER_LOAD,
                  "worker pre-load did not reach quiet limit")
-    binary_before = binary_sha_or_none(build.binary)
+    # 同じ試行の前後でバイナリ全体を二度読まず、変更時は改めてハッシュを取得する。
+    binary_cache: inventory_ops.DigestCache = {}
+    binary_before = binary_sha_or_none(build.binary, binary_cache)
     if binary_before != build.binary_sha256:
         return WorkerAttemptObservation({
             "sample": sample, "attempt": attempt, "loadRatioBefore": load_before,
@@ -2733,7 +2766,7 @@ def observe_worker_attempt(
                 during_seconds, during_times = caught.interval_seconds, caught.times
             if error is None and not isinstance(caught, host_load.NoObservation):
                 error = caught
-    binary_after = binary_sha_or_none(build.binary)
+    binary_after = binary_sha_or_none(build.binary, binary_cache)
     record: gate.JsonObject = {
         "sample": sample, "attempt": attempt, "loadRatioBefore": load_before,
         "loadRatioAfter": load_after,
@@ -3500,10 +3533,23 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
         resumed_ids = [_attempt_condition_id(resumed_bundle, attempt) for attempt in resumed_attempts]
         gate.require(len(resumed_ids) == len(set(resumed_ids)), "resumed condition ids are duplicated")
     resumed_id_set = set(resumed_ids)
+    prior_partial_pin: FilePin | None = None
+    prior_partial: gate.JsonObject | None = None
+    partial_condition_id: str | None = None
+    if resumed_receipt is not None and "partialConditionRef" in resumed_receipt:
+        gate.require(fixed_reference and fixed_epoch is None,
+                     "partial condition requires original fixed-reference context")
+        if resumed_bundle is None:
+            raise ValueError("partial condition bundle is missing")
+        prior_partial_pin = _receipt_file_pin(resumed_receipt["partialConditionRef"], "partial condition")
+        prior_partial = resumed_bundle.json(prior_partial_pin)
+        partial_condition_id = gate._text(prior_partial.get("conditionId"), "partial condition id")
     catalog_rows: list[gate.JsonObject] = [
         {"condition_id": condition["condition_id"]} for condition in catalog_conditions or []
     ]
-    selected_ids = [_row_condition_id(row) for row in _select_batch_rows(catalog_rows, resumed_id_set, max_conditions, condition_ids)]
+    selected_ids = [_row_condition_id(row) for row in _select_batch_rows(
+        catalog_rows, resumed_id_set, max_conditions, condition_ids, partial_condition_id=partial_condition_id,
+    )]
     batch_deadline = _batch_deadline(batch_started, batch_mode, len(selected_ids))
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
     # 生成済みJSとsourceの同期が未確認のcandidateをビルド・計測しない。
@@ -3828,7 +3874,10 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
     gate.require(len(all_condition_ids) == len(set(all_condition_ids)),
                  "measurement condition ids are duplicated")
     if catalog_conditions is not None:
-        measurement_rows = _select_batch_rows(all_measurement_rows, resumed_id_set, max_conditions, condition_ids)
+        measurement_rows = _select_batch_rows(
+            all_measurement_rows, resumed_id_set, max_conditions, condition_ids,
+            partial_condition_id=partial_condition_id,
+        )
         gate.require([_row_condition_id(row) for row in measurement_rows] == selected_ids,
                      "batch selection changed")
     font_probe_input_paths: list[Path] = []
@@ -3927,10 +3976,13 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
             gate.require(artifacts.get("baseline") == reference_wrapper_pin
                          and artifacts.get("candidate") == origin_artifact,
                          "empty epoch build roles differ")
-    before_context = (context(root, target, input_paths, lifecycle, git_query=git_query)
+    # 同じ実行内で物理属性が一致する生成物だけ、終点検査で開始時のハッシュを再利用する。
+    digest_cache: inventory_ops.DigestCache = {}
+    before_context = (context(root, target, input_paths, lifecycle, git_query=git_query,
+                              digest_cache=digest_cache)
                       if fixed_epoch is None else
                       context(root, target, input_paths, lifecycle, git_query=git_query,
-                              epoch_origin=fixed_epoch))
+                              epoch_origin=fixed_epoch, digest_cache=digest_cache))
     if reference_environment is not None:
         from html_performance_frozen_projection import validate_measurement_environment
 
@@ -4067,22 +4119,12 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
     transport_attempts: list[dict[str, FilePin]] = list(resumed_attempts)
     expected_all: list[tuple[Path, ExpectedPerformance, gate.JsonObject, FilePin]] = []
     completed_rows: list[gate.JsonObject] = []
+    host_load_skipped_ids: set[str] = set()
     checkpoint_pins: list[FilePin] = []
     worker_attempt_pins: list[FilePin] = []
     retention_transport_pins: list[FilePin] = []
     retention_diagnostics: list[gate.JsonObject] = []
     interrupted_condition: tuple[Path, ExpectedPerformance, gate.JsonObject, FilePin] | None = None
-    prior_partial_pin: FilePin | None = None
-    prior_partial: gate.JsonObject | None = None
-    if resumed_receipt is not None and "partialConditionRef" in resumed_receipt:
-        gate.require(fixed_reference and fixed_epoch is None,
-                     "partial condition requires original fixed-reference context")
-        if resumed_bundle is None:
-            raise ValueError("partial condition bundle is missing")
-        prior_partial_pin = _receipt_file_pin(resumed_receipt["partialConditionRef"], "partial condition")
-        prior_partial = resumed_bundle.json(prior_partial_pin)
-        gate.require(bool(measurement_rows) and prior_partial["conditionId"] ==
-                     _row_condition_id(measurement_rows[0]), "resume the interrupted condition first")
     for row in measurement_rows:
         try:
             _require_batch_budget(batch_deadline)
@@ -4123,7 +4165,8 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
         except (BatchBudgetExhausted, WorkerHostLoadExhausted) as error:
             if isinstance(error, WorkerHostLoadExhausted) and not batch_mode:
                 raise
-            worker_attempt_pins.extend(_worker_attempt_pins_in(folder))
+            observed_attempt_pins = _worker_attempt_pins_in(folder)
+            worker_attempt_pins.extend(observed_attempt_pins)
             if completed_pairs:
                 expected["reportPins"].extend(pair.report for pair in completed_pairs)
                 partial_order: gate.JsonObject = {
@@ -4139,6 +4182,12 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                 pair_manifest = write_exclusive(folder / "reports/partial-pair-manifest.json", partial_order)
                 interrupted_condition = (folder, expected, row, pair_manifest)
             batch_failure = error
+            if (isinstance(error, WorkerHostLoadExhausted) and batch_mode and fixed_reference
+                    and fixed_epoch is None and prior_partial is None and not completed_pairs
+                    and observed_attempt_pins):
+                # 確定済みグループがなければ、再開前検証を繰り返さず次の条件へ進む。
+                host_load_skipped_ids.add(_row_condition_id(row))
+                continue
             break
         except BaseException as error:
             if not batch_mode:
@@ -4217,10 +4266,11 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
             )
             retention_diagnostics.append(diagnostic)
             print(json.dumps({"retentionDiagnostic": diagnostic}), file=sys.stderr, flush=True)
-    after_context = (context(root, target, input_paths, lifecycle, git_query=git_query)
+    after_context = (context(root, target, input_paths, lifecycle, git_query=git_query,
+                             digest_cache=digest_cache)
                      if fixed_epoch is None else
                      context(root, target, input_paths, lifecycle, git_query=git_query,
-                             epoch_origin=fixed_epoch))
+                             epoch_origin=fixed_epoch, digest_cache=digest_cache))
     if resumed_receipt is not None and resumed_bundle is not None:
         _validate_resume_batch(
             resumed_receipt, resumed_bundle, resumed_attempts, head=head, source=initial,
@@ -4421,6 +4471,7 @@ def produce(root: Path, output: Path, capacity_document: Path | None = None,
                      "batch attempts contain duplicate conditions")
         accepted_ids = set(_completed_batch_ids(
             resumed_accepted_ids, measurement_rows, completed_rows, expected_all,
+            host_load_skipped_ids=frozenset(host_load_skipped_ids),
         ))
         gate.require(accepted_ids <= set(attempt_ids), "batch complete conditions are missing from attempts")
         complete_ids = [condition_id for condition_id in attempt_ids if condition_id in accepted_ids]

@@ -2606,6 +2606,25 @@ class PerformanceEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bundle-relative file pin mismatch"):
             bundle.relative_reference(row["relativePath"], "0" * 64)
 
+    def test_bundle_reuses_unchanged_digest_and_rejects_bytes_changed_under_the_same_mtime(self) -> None:
+        bundle = gate.Bundle(self.bundle)
+        row = json_object(json_array_at(self.transport, "files")[0])
+        with patch.object(gate, "sha256", wraps=gate.sha256) as hash_payload:
+            reference = bundle.relative_reference(row["relativePath"], row["sha256"])
+            payload = bundle.file(reference)
+            self.assertEqual(bundle.file(reference), payload)
+            hash_payload.assert_not_called()
+
+            data = payload.read_bytes()
+            old = payload.stat()
+            payload.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+            os.utime(payload, ns=(old.st_atime_ns, old.st_mtime_ns))
+            self.assertEqual(payload.stat().st_mtime_ns, old.st_mtime_ns)
+            self.assertEqual(payload.stat().st_size, old.st_size)
+            with self.assertRaisesRegex(ValueError, "original pin mismatch"):
+                bundle.file(reference)
+            hash_payload.assert_called_once_with(payload)
+
     def test_bundle_original_path_rejects_relative_and_duplicate_logical_paths(self) -> None:
         def invalid_bundle(original_paths: list[str]) -> Path:
             directory = self.root / "invalid-original-paths"

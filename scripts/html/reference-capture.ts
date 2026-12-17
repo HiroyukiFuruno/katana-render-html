@@ -214,14 +214,8 @@ export async function waitForAssets(
   assertNoFailedAssets(failedResponses);
 }
 
-function identify(pathname: string): ImageSize {
-  const result = spawnSync("magick", ["identify", "-format", "%w %h", pathname]);
-  if (result.status !== 0) throw new Error(`ImageMagick identify failed for ${pathname}`);
-  const dimensions = new TextDecoder()
-    .decode(result.stdout ?? new Uint8Array())
-    .trim()
-    .split(/\s+/)
-    .map(Number);
+function parseImageSize(output: string, pathname: string): ImageSize {
+  const dimensions = output.trim().split(/\s+/).map(Number);
   const width = dimensions.at(0);
   const height = dimensions.at(1);
   if (
@@ -233,6 +227,25 @@ function identify(pathname: string): ImageSize {
     throw new Error(`Invalid image dimensions for ${pathname}`);
   }
   return { width, height };
+}
+
+function identifyPair(left: string, right: string): [ImageSize, ImageSize] {
+  const result = spawnSync("magick", ["identify", "-format", "%w %h\n", left, right]);
+  if (result.status !== 0) throw new Error(`ImageMagick identify failed for ${left} or ${right}`);
+  const rows = new TextDecoder()
+    .decode(result.stdout ?? new Uint8Array())
+    .trim()
+    .split("\n");
+  const [first, second] = rows;
+  if (rows.length === 2 && first !== undefined && second !== undefined) {
+    return [parseImageSize(first, left), parseImageSize(second, right)];
+  }
+  const identify = (pathname: string): ImageSize => {
+    const single = spawnSync("magick", ["identify", "-format", "%w %h", pathname]);
+    if (single.status !== 0) throw new Error(`ImageMagick identify failed for ${pathname}`);
+    return parseImageSize(new TextDecoder().decode(single.stdout ?? new Uint8Array()), pathname);
+  };
+  return [identify(left), identify(right)];
 }
 
 function compare(metric: string, left: string, right: string): number {
@@ -249,6 +262,51 @@ function compare(metric: string, left: string, right: string): number {
       result.stdout ?? new Uint8Array(),
     )}`,
   );
+}
+
+function compareImagePair(
+  left: string,
+  right: string,
+): { sizes: [ImageSize, ImageSize]; errors: [number, number] } | undefined {
+  const args = [left, right, "-format", "%w %h\n", "-write", "info:"];
+  for (const metric of ["RMSE", "MAE"]) {
+    args.push(
+      "(",
+      "-clone",
+      "0,1",
+      "-metric",
+      metric,
+      "-compare",
+      "-format",
+      "%[distortion]\n",
+      "-write",
+      "info:",
+      "+delete",
+      ")",
+    );
+  }
+  const result = spawnSync("magick", [...args, "null:"]);
+  if (result.status !== 0 || result.stderr.length !== 0) return undefined;
+  const rows = result.stdout.toString("utf8").trim().split(/\r?\n/);
+  const [leftSize, rightSize, rmse, mae] = rows;
+  // 複数フレームや想定外の出力は、個別比較の既存手順で判定する。
+  if (
+    rows.length !== 4 ||
+    leftSize === undefined ||
+    rightSize === undefined ||
+    !/^\d+ \d+$/.test(leftSize) ||
+    !/^\d+ \d+$/.test(rightSize) ||
+    !rmse ||
+    !mae
+  )
+    return undefined;
+  const rmseError = Number(rmse);
+  const maeError = Number(mae);
+  if (!Number.isFinite(rmseError) || !Number.isFinite(maeError)) return undefined;
+  return {
+    sizes: [parseImageSize(leftSize, left), parseImageSize(rightSize, right)],
+    errors: [rmseError, maeError],
+  };
 }
 
 function writeDiff(left: string, right: string, output: string): void {
@@ -383,15 +441,17 @@ export async function runWithCaptureBrowser(
 }
 
 export function compareImages(chromePath: string, krrPath: string, minScore: number): ScoreReport {
-  const capturedSize = identify(chromePath);
-  const krrSize = identify(krrPath);
+  const comparison = compareImagePair(chromePath, krrPath);
+  const [capturedSize, krrSize] = comparison?.sizes ?? identifyPair(chromePath, krrPath);
   if (capturedSize.width !== krrSize.width || capturedSize.height !== krrSize.height) {
     throw new Error(
       `PNG dimensions differ: Chrome ${capturedSize.width}x${capturedSize.height}, KRR ${krrSize.width}x${krrSize.height}`,
     );
   }
-  const rmseError = compare("RMSE", chromePath, krrPath);
-  const maeError = compare("MAE", chromePath, krrPath);
+  const [rmseError, maeError] = comparison?.errors ?? [
+    compare("RMSE", chromePath, krrPath),
+    compare("MAE", chromePath, krrPath),
+  ];
   const report = scoreFromErrors(rmseError, maeError, minScore);
   report.dimensions = capturedSize;
   return report;

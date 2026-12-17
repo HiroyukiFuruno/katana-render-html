@@ -11,6 +11,7 @@ import verify_html_performance_evidence as gate
 
 MAX_HASH_WORKERS = 8
 FileStamp = tuple[int, int, int, int, int, int]
+DigestCache = dict[Path, tuple[FileStamp, str]]
 
 
 def _stamp(path: Path) -> FileStamp:
@@ -35,13 +36,11 @@ def _link_row(path: Path, root: Path) -> gate.JsonObject:
     return {"path": str(path.relative_to(root)), "link": target}
 
 
-def _file_row(path: Path, root: Path) -> gate.JsonObject:
+def _file_row(path: Path, root: Path, cache: DigestCache | None = None) -> gate.JsonObject:
     before = _stamp(path)
     if not stat.S_ISREG(before[2]):
         raise ValueError("inventory member changed from regular file")
-    digest = gate.sha256(path)
-    if before != _stamp(path):
-        raise ValueError("inventory file changed during hash")
+    digest = checked_digest(path, before, cache)
     return {
         "path": str(path.relative_to(root)),
         "sha256": digest,
@@ -49,7 +48,17 @@ def _file_row(path: Path, root: Path) -> gate.JsonObject:
     }
 
 
-def inventory(path: Path) -> gate.JsonObject:
+def checked_digest(path: Path, before: FileStamp, cache: DigestCache | None) -> str:
+    previous = cache.get(path) if cache is not None else None
+    digest = previous[1] if previous is not None and previous[0] == before else gate.sha256(path)
+    if before != _stamp(path):
+        raise ValueError("inventory file changed during hash")
+    if cache is not None:
+        cache[path] = (before, digest)
+    return digest
+
+
+def inventory(path: Path, *, digest_cache: DigestCache | None = None) -> gate.JsonObject:
     """Return the legacy inventory shape while hashing at most eight files at once."""
     if not path.exists():
         return {"root": str(path), "exists": False, "files": []}
@@ -66,7 +75,7 @@ def inventory(path: Path) -> gate.JsonObject:
     with ThreadPoolExecutor(max_workers=MAX_HASH_WORKERS) as executor:
         for offset in range(0, len(regular), MAX_HASH_WORKERS):
             batch = regular[offset : offset + MAX_HASH_WORKERS]
-            worker = partial(_file_row, root=path)
+            worker = partial(_file_row, root=path, cache=digest_cache)
             for member, row in zip(batch, executor.map(worker, batch), strict=True):
                 rows_by_member[member] = row
     rows = [rows_by_member[member] for member in members if member in rows_by_member]

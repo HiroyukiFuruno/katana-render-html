@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readChromiumFontBinding } from "./chromium-font-binding";
+import { ChromiumFontFileValidation } from "./chromium-font-trace";
 import { validateFontProvenance } from "./coretext-font-provenance";
 import { readKrrDynamicCapture } from "./dynamic-fidelity";
 import { assertExpectedStateMatches, type JsonValue } from "./dynamic-state";
@@ -57,10 +58,11 @@ export function assertStrictHtml84KrrReceipt(
   };
 }
 
-export class ChromeExecutableValidation {
+export class ChromeEvidenceValidation {
   readonly #executables = new Map<string, { stamp: string; digest: string }>();
+  readonly fontFiles = new ChromiumFontFileValidation();
 
-  verify(file: string, expected: string): void {
+  verifyExecutable(file: string, expected: string): void {
     const stamp = executableStamp(file);
     const previous = this.#executables.get(file);
     if (previous && previous.stamp !== stamp)
@@ -77,10 +79,13 @@ export class ChromeExecutableValidation {
       if (executableStamp(file) !== stamp)
         throw new Error("Chrome executable changed during receipt validation");
     }
+    this.fontFiles.verifyUnchanged();
   }
 }
 
 function executableStamp(file: string): string {
+  if (!path.isAbsolute(file) || fs.realpathSync(file) !== file)
+    throw new Error("Chrome executable path is not canonical");
   const stat = fs.lstatSync(file, { bigint: true });
   if (!stat.isFile()) throw new Error("Chrome executable is not a regular file");
   return [stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs].join(",");
@@ -90,7 +95,7 @@ export function assertStrictHtml84ChromeReceipt(
   receiptPathValue: string,
   receiptSha256: string,
   expected: Html84ConditionIdentity,
-  executableValidation = new ChromeExecutableValidation(),
+  evidence = new ChromeEvidenceValidation(),
 ): { capturePath: string; captureSha256: string; state: JsonValue } {
   const receiptPath = strictPath(receiptPathValue, "independent Chrome raw receipt");
   if (sha256File(receiptPath) !== receiptSha256) throw new Error("Chrome raw receipt SHA differs");
@@ -143,7 +148,7 @@ export function assertStrictHtml84ChromeReceipt(
     strictText(receipt.browserExecutablePath, "Chrome executable"),
     "Chrome executable",
   );
-  executableValidation.verify(
+  evidence.verifyExecutable(
     browserPath,
     strictText(receipt.browserExecutableSha256, "Chrome executable SHA"),
   );
@@ -156,15 +161,23 @@ export function assertStrictHtml84ChromeReceipt(
   const captureSha256 = strictText(receipt.captureSha256, "Chrome capture SHA");
   if (sha256File(capturePath) !== captureSha256) throw new Error("Chrome capture PNG SHA differs");
   if (receipt.traceBinding !== undefined)
-    readChromiumFontBinding(receipt.traceBinding, {
-      conditionId: expected.conditionId,
-      sourceSha256: expected.sourceSha256,
-      viewport: expected.viewport,
-      browserExecutablePath: browserPath,
-      browserExecutableSha256: strictText(receipt.browserExecutableSha256, "Chrome executable SHA"),
-      capturePath,
-      captureSha256,
-    });
+    readChromiumFontBinding(
+      receipt.traceBinding,
+      {
+        conditionId: expected.conditionId,
+        sourceSha256: expected.sourceSha256,
+        viewport: expected.viewport,
+        browserExecutablePath: browserPath,
+        browserExecutableSha256: strictText(
+          receipt.browserExecutableSha256,
+          "Chrome executable SHA",
+        ),
+        capturePath,
+        captureSha256,
+      },
+      (file, digest) => evidence.verifyExecutable(file, digest),
+      evidence.fontFiles,
+    );
   return {
     capturePath,
     captureSha256,

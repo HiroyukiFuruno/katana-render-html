@@ -265,7 +265,7 @@ class CurrentHostLoadPreflightTest(unittest.TestCase):
             host._method(records)
 
     def test_previous_html_owner_producer_is_only_admitted_for_retained_evidence(self) -> None:
-        previous = "3463a0f846d5d7b1c29e6287f91743df2ae326e6afc3f8fa4e20d113d97f732c"
+        previous = "a2490b9cc5402b9409920684fe6abb0e65bf819a569b06515863952b188cc791"
         records = {
             host.PRODUCER: (previous, 1),
             host.ADAPTER: (host.CPU_ADAPTER_SHA256, 1),

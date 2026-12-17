@@ -105,6 +105,40 @@ class HtmlPerformanceInventoryTests(unittest.TestCase):
                 inventory_module.inventory(root)
             pool.assert_called_once_with(max_workers=8)
 
+    def test_reuses_only_unchanged_file_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stable = root / "stable"
+            modified = root / "modified"
+            stable.write_bytes(b"stable")
+            modified.write_bytes(b"before")
+            cache: inventory_module.DigestCache = {}
+            expected = inventory_module.inventory(root, digest_cache=cache)
+            with patch.object(gate, "sha256", wraps=gate.sha256) as digest:
+                self.assertEqual(inventory_module.inventory(root, digest_cache=cache), expected)
+                digest.assert_not_called()
+                stamp = modified.stat()
+                modified.write_bytes(b"after!")
+                os.utime(modified, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                actual = inventory_module.inventory(root, digest_cache=cache)
+                digest.assert_called_once_with(modified)
+            self.assertNotEqual(actual, expected)
+            self.assertEqual(actual, inventory_module.inventory(root))
+
+    def test_replaced_same_size_file_invalidates_digest(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "file"
+            source.write_bytes(b"before")
+            cache: inventory_module.DigestCache = {}
+            expected = inventory_module.inventory(root, digest_cache=cache)
+            replacement = root / "replacement"
+            replacement.write_bytes(b"after!")
+            stamp = source.stat()
+            os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            replacement.replace(source)
+            self.assertNotEqual(inventory_module.inventory(root, digest_cache=cache), expected)
+
 
 if __name__ == "__main__":
     unittest.main()

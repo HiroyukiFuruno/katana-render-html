@@ -6,7 +6,7 @@ import path from "node:path";
 import { readChromiumFontBinding } from "./chromium-font-binding";
 import { observerLaunchArguments } from "./chromium-font-capture";
 import { buildJoinedStaticFontTrace } from "./chromium-font-test-support";
-import { readChromiumFontTrace } from "./chromium-font-trace";
+import { ChromiumFontFileValidation, readChromiumFontTrace } from "./chromium-font-trace";
 
 const sessionId = "fixture-session";
 const processId = 42;
@@ -224,6 +224,21 @@ test("Chromium font trace join is strict and table-driven", () => {
         expect(() => readChromiumFontTrace({ tracePath, traceSha256, sessionId })).toThrow();
       }
     }
+    const tracePath = path.join(root, "joined-static-instance.json");
+    const traceSha256 = createHash("sha256").update(fs.readFileSync(tracePath)).digest("hex");
+    const files = new ChromiumFontFileValidation();
+    const before = readChromiumFontTrace({ tracePath, traceSha256, sessionId }, files);
+    expect(readChromiumFontTrace({ tracePath, traceSha256, sessionId }, files)).toEqual(before);
+    fs.writeFileSync(fontPath, Buffer.alloc(fontBytes.length, 1));
+    expect(() => files.verifyUnchanged()).toThrow(
+      "physical font file changed during trace validation",
+    );
+    expect(() => readChromiumFontTrace({ tracePath, traceSha256, sessionId }, files)).toThrow(
+      "observer-scaler-file-read-failed",
+    );
+    expect(() => readChromiumFontTrace({ tracePath, traceSha256, sessionId })).toThrow(
+      "observer-scaler-file-digest-mismatch",
+    );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
