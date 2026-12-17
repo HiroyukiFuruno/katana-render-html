@@ -91,6 +91,65 @@ class HostLoadValidationTest(unittest.TestCase):
     def test_complete_cpu_observations_are_accepted(self) -> None:
         self.verify()
 
+    def test_incomplete_pair_checks_the_saved_prefix_without_admitting_a_full_pair(self) -> None:
+        expected = self.bundle.json("expected")
+        report: gate.JsonObject = {"samples": [{"sample": 0}, {"sample": 1}]}
+        order = {**self.order[0], "workerAttempts": self.rows[:2],
+                 "workerLoads": [{"before": 0.1, "after": 0.2}] * 2}
+        host._verify_cpu_worker_pair(self.bundle, expected, order, report, sample_count=2)
+        with self.assertRaisesRegex(ValueError, "CPU host-load attempts missing"):
+            host._verify_cpu_worker_pair(self.bundle, expected, order, report)
+        with self.assertRaisesRegex(ValueError, "host-load retry order differs"):
+            host._verify_cpu_worker_pair(self.bundle, expected,
+                                         {**order, "workerAttempts": [self.rows[0]] * 2},
+                                         report, sample_count=2)
+        (self.raw_root / "1" / "stdout.raw").write_text('{"sample": 1, "changed": true}', encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "worker stdout differs"):
+            host._verify_cpu_worker_pair(self.bundle, expected, order, report, sample_count=2)
+
+    def test_partial_manifest_may_contain_only_the_first_two_worker_samples(self) -> None:
+        expected = self.bundle.json("expected")
+        cast(gate.JsonObject, expected["catalogCondition"])["condition_id"] = "condition"
+        expected.update({"reportPins": [], "fixture_sha256": "input",
+                         "provenance": {"environment_sha256": "context"}})
+        output = "/original/candidate-0.json"
+        for row in self.rows[:2]:
+            lifecycle = cast(gate.JsonObject, row["lifecycle"])
+            cast(list[str], lifecycle["argv"])[4] = output
+            row["attemptRecord"] = {k: copy.deepcopy(v) for k, v in row.items() if k != "attemptRecord"}
+        order = {**self.order[0], "pair_index": 0, "arm": "candidate", "output": output,
+                 "workerAttempts": self.rows[:2], "workerLoads": [{"before": 0.1, "after": 0.2}] * 2}
+        report: gate.JsonObject = {"pair_index": 0, "measurement_executed": True,
+                                   "sample_count": 2, "samples": [{"sample": 0}, {"sample": 1}]}
+        manifest: gate.JsonObject = {"order": [], "condition_id": "condition", "measurement_executed": True,
+                                     "measurement_status": "fixedReference", "input_sha256": "input",
+                                     "environment_sha256": "context",
+                                     "incompletePair": {"order": order, "report": report}}
+        with patch.object(gate, "_validate_report", return_value=("candidate", report["samples"])):
+            host.verify_partial_worker_pairs(self.bundle, expected, manifest)
+            order["output"] = "/relocated/candidate-0.json"
+            with self.assertRaisesRegex(ValueError, "lifecycle/argv"):
+                host.verify_partial_worker_pairs(self.bundle, expected, manifest)
+            order["pair_index"] = 1
+            with self.assertRaisesRegex(ValueError, "incomplete worker pair order differs"):
+                host.verify_partial_worker_pairs(self.bundle, expected, manifest)
+
+    def test_resumed_worker_argv_keeps_original_path_and_report_has_its_own_path(self) -> None:
+        expected = self.bundle.json("expected")
+        expected["fixedReferenceRef"] = {"path": "/fixed", "sha256": "a" * 64}
+        output = "/original/reports/candidate-0.json"
+        for row in self.rows:
+            lifecycle = cast(gate.JsonObject, row["lifecycle"])
+            cast(list[str], lifecycle["argv"])[4] = output
+            row["attemptRecord"] = {k: copy.deepcopy(v) for k, v in row.items() if k != "attemptRecord"}
+        order = {**self.order[0], "arm": "candidate", "output": "/resumed/reports/candidate-0.json",
+                 "workerOutput": output}
+        report: gate.JsonObject = {"samples": [{"sample": sample} for sample in range(5)]}
+        host._verify_cpu_worker_pair(self.bundle, expected, order, report)
+        order["workerOutput"] = "/unrelated/reports/candidate-0.json"
+        with self.assertRaisesRegex(ValueError, "lifecycle/argv"):
+            host._verify_cpu_worker_pair(self.bundle, expected, order, report)
+
     def test_partial_pair_preserves_raw_worker_argv_and_cpu_contract(self) -> None:
         order = self.order[0]
         saved_report_path = "/original/candidate-0.json"
@@ -121,8 +180,9 @@ class HostLoadValidationTest(unittest.TestCase):
         with patch.object(self.bundle, "json", side_effect=read), \
                 patch.object(gate, "_validate_report", return_value=("candidate", report["samples"])):
             host.verify_partial_worker_pairs(self.bundle, expected, manifest)
-            order["output"] = "/relocated/candidate-0.json"
-            report_pin["path"] = order["output"]
+            relocated = "/relocated/candidate-0.json"
+            order["output"] = relocated
+            report_pin["path"] = relocated
             with self.assertRaisesRegex(ValueError, "lifecycle/argv"):
                 host.verify_partial_worker_pairs(self.bundle, expected, manifest)
 

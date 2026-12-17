@@ -3127,6 +3127,15 @@ def _validate_worker_lifecycle_identity(
     catalog = _object(expected.get("catalogCondition"), "catalog condition")
     viewport = _object(expected.get("viewport"), "worker viewport")
     operation_plan = _object(expected.get("operationPlanRef"), "operation plan reference")
+    worker_output = row.get("output")
+    if "workerOutput" in row:
+        report = Path(_text(worker_output, "worker report output"))
+        original = Path(_text(row["workerOutput"], "resumed worker output"))
+        require(expected.get("fixedReferenceRef") is not None and row.get("arm") == "candidate"
+                and original.is_absolute() and original != report and ".." not in original.parts
+                and original.parent.name == report.parent.name == "reports" and original.name == report.name,
+                "resumed worker output differs")
+        worker_output = str(original)
     require(
         lifecycle.get("role") == "worker" and lifecycle.get("exitCode") == exit_code
         and type(pid) is int and pid > 0
@@ -3134,7 +3143,7 @@ def _validate_worker_lifecycle_identity(
         and lifecycle.get("failure") is None and lifecycle.get("cleanupFailure") is None
         and len(argv) == 9 and argv[0] == row.get("executable")
         and argv[1:3] == ["--worker", str(sample)]
-        and argv[3] == catalog.get("fixture_path") and argv[4] == row.get("output")
+        and argv[3] == catalog.get("fixture_path") and argv[4] == worker_output
         and argv[5] == operation_plan.get("path")
         and argv[6:] == [str(viewport["width"]), str(viewport["height"]),
                          str(viewport["scale"])],
