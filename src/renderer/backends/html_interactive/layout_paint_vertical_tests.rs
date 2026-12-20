@@ -18,13 +18,39 @@ fn upright_text_is_centered_and_scroll_adjusted() {
     renderer.scroll_x = SCROLL_X;
     renderer.paint_vertical_text("日", CENTER_X, TOP_Y, &style, false);
     let expected_x = CENTER_X - SCROLL_X - text_width("日", &style) / 2.0
-        + super::upright_center_offset("日", &style);
+        + super::upright_offsets("日", &style).0;
     assert!(renderer.svg.contains(&format!("<text x=\"{expected_x}\"")));
     assert!(!renderer.svg.contains("rotate("));
     assert_eq!(
         renderer.svg.contains("id=\"krr-html-text-1\""),
         cfg!(target_os = "macos"),
     );
+}
+
+#[test]
+fn line_height_changes_column_spacing_without_moving_the_first_upright_glyph_down() {
+    let position = |line_height: &str| {
+        let mut renderer = renderer();
+        let style = CssStyle::from_element(
+            "p",
+            &[(
+                "style".into(),
+                format!("writing-mode:vertical-rl;font-size:16px;line-height:{line_height}"),
+            )],
+            &CssStyle::browser_default(),
+        );
+        let start = renderer.svg.len();
+        renderer.paint_vertical_text("漢", CENTER_X, TOP_Y, &style, false);
+        let glyph = &renderer.svg[start..];
+        let doc = roxmltree::Document::parse(glyph).expect("vertical glyph SVG");
+        doc.descendants()
+            .find(|n| n.has_tag_name("text"))
+            .and_then(|n| n.attribute("y"))
+            .expect("upright glyph origin")
+            .to_owned()
+    };
+    assert_eq!(position("16px"), position("32px"));
+    assert_eq!(position("normal"), position("16px"));
 }
 
 #[test]
@@ -51,10 +77,8 @@ fn empty_vertical_run_does_not_emit_a_text_node() {
 
 #[test]
 fn upright_center_offset_uses_zero_when_text_has_no_font_metrics() {
-    assert_eq!(
-        super::upright_center_offset("", &CssStyle::browser_default()),
-        0.0
-    );
+    let style = CssStyle::browser_default();
+    assert_eq!(super::upright_offsets("", &style), (0.0, style.font_size));
 }
 
 fn renderer() -> HtmlLayoutRenderer {

@@ -22,8 +22,7 @@ impl HtmlLayoutRenderer {
         let width = text_width(text, style);
         let center_x = center_x - self.scroll_x;
         let top_y = top_y - self.scroll_y;
-        let baseline = top_y + text_baseline_offset(text, style);
-        let (x, y) = vertical_text_origin(text, center_x, baseline, width, style, sideways);
+        let (x, y) = vertical_text_origin(text, center_x, top_y, width, style, sideways);
         let markup = self.text_line_markup(text, x, y, style, width, None);
         let markup = self.generated_html_text_provenance.record(markup);
         if sideways {
@@ -39,31 +38,32 @@ impl HtmlLayoutRenderer {
 fn vertical_text_origin(
     text: &str,
     center_x: f32,
-    baseline: f32,
+    top_y: f32,
     width: f32,
     style: &CssStyle,
     sideways: bool,
 ) -> (f32, f32) {
     if sideways {
+        let baseline = top_y + text_baseline_offset(text, style);
         (center_x, baseline - style.line_height / 2.0)
     } else {
-        (
-            center_x - width / 2.0 + upright_center_offset(text, style),
-            baseline,
-        )
+        let (offset, baseline) = upright_offsets(text, style);
+        (center_x - width / 2.0 + offset, top_y + baseline)
     }
 }
 
-fn upright_center_offset(text: &str, style: &CssStyle) -> f32 {
+fn upright_offsets(text: &str, style: &CssStyle) -> (f32, f32) {
     let primary = vertical_font_metrics("M", style);
     let fallback = vertical_font_metrics(text, style);
-    match (primary, fallback) {
-        (Some(primary), Some(fallback)) => {
-            central_baseline_rounding(style.line_height, primary.0 + primary.1)
-                + fallback_baseline_adjustment(primary, fallback)
-        }
-        _ => 0.0,
-    }
+    let offset = primary.zip(fallback).map_or(0.0, |(primary, fallback)| {
+        central_baseline_rounding(style.line_height, primary.0 + primary.1)
+            + fallback_baseline_adjustment(primary, fallback)
+    });
+    // 正立文字は1emずつ送る。行高は列間隔なので、文字の縦位置には加えない。
+    let baseline = fallback.map_or(style.font_size, |(ascent, descent)| {
+        (style.font_size + ascent - descent) / 2.0
+    });
+    (offset, baseline)
 }
 
 fn vertical_font_metrics(text: &str, style: &CssStyle) -> Option<(f32, f32)> {
