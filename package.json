@@ -2,11 +2,15 @@
   "name": "katana-render-html-validation",
   "private": true,
   "type": "module",
+  "scripts": {
+    "source-lines": "python3 -B node_modules/katana-render-validation/scripts/source-quality/file_length.py --root . --mode changed",
+    "source-lines-test": "python3 -B node_modules/katana-render-validation/scripts/source-quality/file_length_test.py"
+  },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@moonrepo/cli": "2.6.9",
     "@swc/core": "1.16.30",
-    "katana-render-validation": "github:HiroyukiFuruno/katana-render-validation#e4cf0c8bba292b5100b26ef594eb2165161180fd",
+    "katana-render-validation": "github:HiroyukiFuruno/katana-render-validation#aa849302d0bb5735e494a2183d073bb0a64fad4b",
     "playwright": "1.66.0",
     "typescript": "7.0.2",
     "zod": "4.6.7"
