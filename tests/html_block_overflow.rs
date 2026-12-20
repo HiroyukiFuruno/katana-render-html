@@ -2,6 +2,16 @@ use katana_render_html::{HtmlBrowserSource, HtmlBrowserViewport, HtmlRuntime};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+fn ink_indices(rgba: &[u8]) -> impl Iterator<Item = usize> + '_ {
+    let (pixels, remainder) = rgba.as_chunks::<4>();
+    assert!(remainder.is_empty());
+    pixels
+        .iter()
+        .enumerate()
+        .filter(|(_, pixel)| pixel[3] != 0 && pixel[0] < 240)
+        .map(|(index, _)| index)
+}
+
 fn ink_columns(mode: &str, overflow: &str, width: usize) -> TestResult<Vec<usize>> {
     let html = format!(
         r#"<!doctype html><meta charset="utf-8">
@@ -11,13 +21,8 @@ fn ink_columns(mode: &str, overflow: &str, width: usize) -> TestResult<Vec<usize
     let source = HtmlBrowserSource::new(html, "https://example.test/block-overflow")?;
     let mut session = HtmlRuntime.open(source, HtmlBrowserViewport::new(160, 180, 1.0)?)?;
     let frame = session.latest_frame().ok_or("missing first frame")?;
-    let (pixels, remainder) = frame.pixels.as_chunks::<4>();
-    assert!(remainder.is_empty());
-    let columns = pixels
-        .iter()
-        .enumerate()
-        .filter(|(_, pixel)| pixel[3] != 0 && pixel[0] < 240)
-        .map(|(index, _)| index % 160)
+    let columns = ink_indices(&frame.pixels)
+        .map(|index| index % 160)
         .collect();
     session.close()?;
     Ok(columns)
@@ -85,6 +90,33 @@ fn vertical_block_children_keep_color_order_inside_parent_clip() -> TestResult {
         let blue_x = blue.iter().map(|(x, _)| *x).min().ok_or("blue pixels")?;
         assert_eq!(red_x < blue_x, red_before_blue, "{mode}");
         session.close()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn vertical_siblings_resolve_percentage_margins_before_column_placement() -> TestResult {
+    fn ink(mode: &str, edge: &str, length: &str) -> TestResult<Vec<usize>> {
+        let html = format!(
+            r#"<!doctype html><meta charset="utf-8"><body style="margin:0">
+            <div style="writing-mode:{mode};width:120px;height:100px;overflow:hidden;background:white">
+            <p style="margin:0;margin-{edge}:{length};width:48px">漢</p>
+            <p style="margin:0;width:48px">字</p></div></body>"#
+        );
+        let source = HtmlBrowserSource::new(html, "https://example.test/column-margin")?;
+        let mut session = HtmlRuntime.open(source, HtmlBrowserViewport::new(160, 120, 1.0)?)?;
+        let frame = session.latest_frame().ok_or("missing frame")?;
+        let ink = ink_indices(&frame.pixels).collect::<Vec<_>>();
+        session.close()?;
+        Ok(ink)
+    }
+    for mode in ["vertical-lr", "vertical-rl"] {
+        for edge in ["left", "right"] {
+            let pixels = ink(mode, edge, "12px")?;
+            let percent = ink(mode, edge, "10%")?;
+            assert!(!pixels.is_empty());
+            assert!(pixels == percent, "{mode} margin-{edge}");
+        }
     }
     Ok(())
 }

@@ -44,6 +44,9 @@ impl VerticalInlinePlan {
             return;
         }
         let block = is_block_tag(tag) && !style.inline_block;
+        if block && let Some((_, parent)) = container {
+            style.resolve_margin_against_inline_size(parent.width);
+        }
         let end = block_margin(style.text_flow.writing_mode, &style, false);
         if block {
             self.start_block_column(block_margin(style.text_flow.writing_mode, &style, true));
