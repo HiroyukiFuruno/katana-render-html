@@ -47,23 +47,15 @@ fn vertical_text_origin(
         let baseline = top_y + text_baseline_offset(text, style);
         (center_x, baseline - style.line_height / 2.0)
     } else {
-        let (offset, baseline) = upright_offsets(text, style);
-        (center_x - width / 2.0 + offset, top_y + baseline)
+        // 列の中心は配置済み。代替書体の上下寸法は縦位置だけに使う。
+        let baseline = upright_baseline(style.font_size, vertical_font_metrics(text, style));
+        (center_x - width / 2.0, top_y + baseline)
     }
 }
 
-fn upright_offsets(text: &str, style: &CssStyle) -> (f32, f32) {
-    let primary = vertical_font_metrics("M", style);
-    let fallback = vertical_font_metrics(text, style);
-    let offset = primary.zip(fallback).map_or(0.0, |(primary, fallback)| {
-        central_baseline_rounding(style.line_height, primary.0 + primary.1)
-            + fallback_baseline_adjustment(primary, fallback)
-    });
+fn upright_baseline(size: f32, metrics: Option<(f32, f32)>) -> f32 {
     // 正立文字は1emずつ送る。行高は列間隔なので、文字の縦位置には加えない。
-    let baseline = fallback.map_or(style.font_size, |(ascent, descent)| {
-        (style.font_size + ascent - descent) / 2.0
-    });
-    (offset, baseline)
+    metrics.map_or(size, |(ascent, descent)| (size + ascent - descent) / 2.0)
 }
 
 fn vertical_font_metrics(text: &str, style: &CssStyle) -> Option<(f32, f32)> {
@@ -75,16 +67,4 @@ fn vertical_font_metrics(text: &str, style: &CssStyle) -> Option<(f32, f32)> {
         style.italic,
     )
     .map(|(ascent, descent)| (ascent.round(), descent.round()))
-}
-
-fn fallback_baseline_adjustment(primary: (f32, f32), fallback: (f32, f32)) -> f32 {
-    /* WHY: ChromiumのShapeResultBloberizerは直立runのalphabetic baselineを
-    fallback faceのcentral baselineへ移す。親fontのbaselineとの差も維持する。 */
-    (fallback.0 - fallback.1 - primary.0 + primary.1) / 2.0
-}
-
-fn central_baseline_rounding(line_height: f32, font_height: f32) -> f32 {
-    /* WHY: CSS縦書きの中央ベースラインは半leadingを物理左側で切り捨て、小数行高のglyph中心を維持する。 */
-    let leading = (line_height - font_height) / 2.0;
-    leading - leading.floor()
 }
