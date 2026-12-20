@@ -38,13 +38,9 @@ fn supported_child(
         && attribute(attributes, "onclick").is_none()
         && child.text_flow.writing_mode == parent.text_flow.writing_mode;
     safe && (supported_block(tag)
-        && safe_block_style(&child)
+        && child.can_share_vertical_columns()
         && inline_children(children, &child, renderer)
         || (child.inline_block && inline_children(children, &child, renderer)))
-}
-
-fn safe_block_style(style: &CssStyle) -> bool {
-    style.has_plain_static_box()
 }
 
 fn supported_block(tag: &str) -> bool {

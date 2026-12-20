@@ -12,5 +12,7 @@ mod html_public_layout;
 #[path = "html_table_vertical_alignment.rs"]
 mod html_table_vertical_alignment;
 
+mod html_block_overflow;
+
 #[path = "taffy_position_bridge.rs"]
 mod taffy_position_bridge;

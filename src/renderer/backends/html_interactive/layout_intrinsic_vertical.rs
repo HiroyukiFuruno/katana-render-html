@@ -72,7 +72,7 @@ fn vertical_plan_children_supported(children: &[HtmlDocumentNode], inherited: &C
 }
 
 fn safe_block_style(style: &CssStyle) -> bool {
-    style.display == Display::Block && style.opacity == 1.0 && style.has_plain_static_box()
+    style.display == Display::Block && style.opacity == 1.0 && style.can_share_vertical_columns()
 }
 
 fn safe_wrapper_style(style: &CssStyle) -> bool {
@@ -82,15 +82,42 @@ fn safe_wrapper_style(style: &CssStyle) -> bool {
         && style.margin_right == 0.0
         && style.margin_bottom == 0.0
         && style.margin_left == 0.0
-        && style.width.is_none()
-        && style.min_width.is_none()
-        && style.max_width.is_none()
-        && style.opacity == 1.0
 }
 
 #[cfg(test)]
 mod tests {
     use super::{CssStyle, HtmlDocumentNode, vertical_plan_width};
+
+    #[test]
+    fn constrained_or_clipped_paragraph_needs_its_own_box() {
+        let style = CssStyle::from_element(
+            "div",
+            &[(
+                "style".into(),
+                "writing-mode:vertical-lr;height:100px".into(),
+            )],
+            &CssStyle::browser_default(),
+        );
+        for declaration in [
+            "width:1px",
+            "min-width:40px",
+            "max-width:10px",
+            "overflow-x:hidden",
+            "overflow-y:hidden",
+        ] {
+            let paragraph = HtmlDocumentNode::Element {
+                node_id: 1,
+                tag: "p".into(),
+                attributes: vec![("style".into(), declaration.into())],
+                children: vec![HtmlDocumentNode::Text("漢字".into())],
+            };
+            assert_eq!(
+                vertical_plan_width(&[paragraph], &style),
+                None,
+                "{declaration}"
+            );
+        }
+    }
 
     #[test]
     fn unconstrained_vertical_siblings_have_no_definite_intrinsic_plan() {

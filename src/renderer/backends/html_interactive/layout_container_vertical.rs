@@ -38,7 +38,7 @@ impl HtmlLayoutRenderer {
             .unwrap_or(self.viewport_height);
         let plan = VerticalInlinePlan::new(children, style, available_height);
         let geometry = vertical_geometry(children, layout, &plan, self);
-        Some(self.paint_vertical_container_plan(&plan, &geometry, layout))
+        Some(self.paint_vertical_container_plan(&plan, &geometry, layout, available_height))
     }
 
     pub(super) fn render_container_children_with_vertical_scope(
@@ -72,7 +72,10 @@ impl HtmlLayoutRenderer {
                 .max_height
                 .map(|height| style.content_height(style.outer_height(height)))
         });
-        match (own, self.vertical_inline_limit) {
+        let inherited = self
+            .vertical_inline_limit
+            .map(|height| style.content_height(height - style.margin_top - style.margin_bottom));
+        match (own, inherited) {
             (Some(own), Some(parent)) => Some(own.min(parent)),
             (own, parent) => own.or(parent),
         }
@@ -83,6 +86,7 @@ impl HtmlLayoutRenderer {
         plan: &VerticalInlinePlan,
         geometry: &super::ContainerGeometry,
         layout: LayoutContext<'_>,
+        available_height: f32,
     ) -> f32 {
         let style = layout.style;
         let box_start = self.svg.len();
@@ -93,7 +97,17 @@ impl HtmlLayoutRenderer {
             geometry.inner_width,
             style.text_flow.writing_mode,
         );
-        let bottom = geometry.inner_y + plan.height();
+        // 縦書きの子ブロックの自動高さは親のインライン方向を満たす。
+        // 文字の送りだけでクリップすると、最終字の下端を欠くことがある。
+        let inline_size = if self.vertical_inline_limit.is_some()
+            && !style.inline_block
+            && style.height.is_none()
+        {
+            available_height
+        } else {
+            plan.height()
+        };
+        let bottom = geometry.inner_y + inline_size;
         let height = self.container_height_for_layout(bottom, geometry, layout);
         self.finish_container_paint(box_start, descendant_box_start, geometry, height, style);
         self.record_vertical_container_box(geometry, height);
