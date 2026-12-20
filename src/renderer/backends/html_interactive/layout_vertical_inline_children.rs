@@ -1,9 +1,35 @@
-use super::super::style::{CssStyle, CssWritingMode};
+use super::super::layout_container::horizontal_box_geometry;
+use super::super::style::{CssLength, CssStyle, CssWritingMode};
 use super::{InlineEvent, VerticalInlinePlan};
 use crate::renderer::backends::html_document::HtmlDocumentNode;
 use std::rc::Rc;
 
+#[derive(Clone, Copy)]
+pub(super) struct ParentBox {
+    width: f32,
+    definite_height: bool,
+}
+
 impl VerticalInlinePlan {
+    pub(in crate::renderer::backends::html_interactive) fn for_container(
+        nodes: &[HtmlDocumentNode],
+        style: &CssStyle,
+        limit: f32,
+        width: f32,
+        definite_height: bool,
+    ) -> Self {
+        let mut plan = Self::empty(limit);
+        plan.add_nodes(
+            nodes,
+            &Rc::new(style.clone()),
+            Some(ParentBox {
+                width,
+                definite_height,
+            }),
+        );
+        plan
+    }
+
     pub(super) fn add_element(
         &mut self,
         node_id: u64,
@@ -11,6 +37,7 @@ impl VerticalInlinePlan {
         attributes: &[(String, String)],
         children: &[HtmlDocumentNode],
         inherited: &Rc<CssStyle>,
+        container: Option<(usize, ParentBox)>,
     ) {
         let mut style = CssStyle::from_element(tag, attributes, inherited);
         if style.display == taffy::style::Display::None {
@@ -22,13 +49,64 @@ impl VerticalInlinePlan {
             self.start_block_column(block_margin(style.text_flow.writing_mode, &style, true));
         }
         style.resolve_text_line_height(children);
-        self.events.push(InlineEvent::Enter(node_id));
-        self.add_nodes(children, &Rc::new(style));
-        self.events.push(InlineEvent::Leave(node_id));
+        if block
+            && !style.can_share_vertical_columns()
+            && let Some((index, parent)) = container
+        {
+            self.add_child_box(index, parent, children, style);
+        } else {
+            self.events.push(InlineEvent::Enter(node_id));
+            self.add_nodes(children, &Rc::new(style), None);
+            self.events.push(InlineEvent::Leave(node_id));
+        }
         if block {
             self.finish_block_column(end);
             self.previous_block_end_margin = Some(end);
         }
+    }
+
+    fn add_child_box(
+        &mut self,
+        index: usize,
+        parent: ParentBox,
+        children: &[HtmlDocumentNode],
+        mut style: CssStyle,
+    ) {
+        // ボックスの描画は子に任せ、兄弟と共有する列の進行位置だけを親で計画する。
+        let limit =
+            style.content_height(self.inline_limit - style.margin_top - style.margin_bottom);
+        let height = style
+            .children_height()
+            .or_else(|| parent.definite_height.then_some(limit));
+        let bound = height
+            .unwrap_or(limit)
+            .min(limit)
+            .min(style.max_height.unwrap_or(limit));
+        let height = if let Some(explicit) = height
+            && style.width.is_some()
+        {
+            explicit
+        } else {
+            let plan = Self::new(children, &style, bound);
+            style.width.get_or_insert(CssLength::Px(plan.width()));
+            height.unwrap_or_else(|| plan.height())
+        };
+        let height = style
+            .max_height
+            .map_or(height, |max| height.min(max))
+            .max(style.min_height);
+        let (margin_left, width) = horizontal_box_geometry(0.0, parent.width, &style);
+        let item = self
+            .columns
+            .place(height + style.margin_top + style.margin_bottom, width);
+        self.columns.finish_column(width);
+        self.events.push(InlineEvent::ChildBox {
+            index,
+            item,
+            // 親の自動幅を列の合計から求めた後も、子の割合幅を同じ基準で解決する。
+            containing_width: parent.width,
+            center_offset: margin_left + width / 2.0,
+        });
     }
 
     fn start_block_column(&mut self, margin: f32) {

@@ -51,3 +51,40 @@ fn wide_vertical_child_keeps_visible_glyphs_when_clipping_is_enabled() -> TestRe
     }
     Ok(())
 }
+
+#[test]
+fn vertical_block_children_keep_color_order_inside_parent_clip() -> TestResult {
+    for (mode, red_before_blue) in [("vertical-rl", false), ("vertical-lr", true)] {
+        let html = format!(
+            r#"<!doctype html><meta charset="utf-8">
+            <body style="margin:0"><div style="writing-mode:{mode};width:120px;height:100px;overflow:hidden;background:white">
+            <p style="margin:0;width:48px;color:red;font-size:32px;line-height:32px">赤</p>
+            <p style="margin:0;width:48px;color:blue;font-size:32px;line-height:32px">青</p>
+            </div></body>"#
+        );
+        let source = HtmlBrowserSource::new(html, "https://example.test/block-overflow-order")?;
+        let mut session = HtmlRuntime.open(source, HtmlBrowserViewport::new(160, 120, 1.0)?)?;
+        let frame = session.latest_frame().ok_or("missing first frame")?;
+        let (pixels, remainder) = frame.pixels.as_chunks::<4>();
+        assert!(remainder.is_empty());
+        let mut red = Vec::new();
+        let mut blue = Vec::new();
+        for (index, pixel) in pixels.iter().enumerate() {
+            let x = index % 160;
+            let y = index / 160;
+            if pixel[0] > 150 && pixel[1] < 140 && pixel[2] < 140 && pixel[3] != 0 {
+                red.push((x, y));
+            }
+            if pixel[2] > 150 && pixel[0] < 140 && pixel[1] < 170 && pixel[3] != 0 {
+                blue.push((x, y));
+            }
+        }
+        assert!(!red.is_empty() && !blue.is_empty(), "{mode}");
+        assert!(red.iter().chain(&blue).all(|(_, y)| *y < 100), "{mode}");
+        let red_x = red.iter().map(|(x, _)| *x).min().ok_or("red pixels")?;
+        let blue_x = blue.iter().map(|(x, _)| *x).min().ok_or("blue pixels")?;
+        assert_eq!(red_x < blue_x, red_before_blue, "{mode}");
+        session.close()?;
+    }
+    Ok(())
+}

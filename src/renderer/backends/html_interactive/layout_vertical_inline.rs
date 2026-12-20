@@ -14,9 +14,16 @@ mod paint;
 #[cfg(test)]
 #[path = "layout_vertical_inline_whitespace_tests.rs"]
 mod whitespace_tests;
+use children::ParentBox;
 use orientation::oriented_runs;
 
 enum InlineEvent {
+    ChildBox {
+        index: usize,
+        item: ColumnItem,
+        containing_width: f32,
+        center_offset: f32,
+    },
     Enter(u64),
     Leave(u64),
     Text {
@@ -38,16 +45,20 @@ pub(super) struct VerticalInlinePlan {
 
 impl VerticalInlinePlan {
     pub(super) fn new(nodes: &[HtmlDocumentNode], style: &CssStyle, limit: f32) -> Self {
-        let mut plan = Self {
+        let mut plan = Self::empty(limit);
+        plan.add_nodes(nodes, &Rc::new(style.clone()), None);
+        plan
+    }
+
+    fn empty(limit: f32) -> Self {
+        Self {
             columns: VerticalColumns::new(),
             events: Vec::new(),
             pending_space: None,
             previous_block_end_margin: None,
             inline_end: 0.0,
             inline_limit: limit,
-        };
-        plan.add_nodes(nodes, &Rc::new(style.clone()));
-        plan
+        }
     }
 
     pub(super) fn width(&self) -> f32 {
@@ -58,8 +69,13 @@ impl VerticalInlinePlan {
         self.columns.inline_size()
     }
 
-    fn add_nodes(&mut self, nodes: &[HtmlDocumentNode], inherited: &Rc<CssStyle>) {
-        for node in nodes {
+    fn add_nodes(
+        &mut self,
+        nodes: &[HtmlDocumentNode],
+        inherited: &Rc<CssStyle>,
+        parent_box: Option<ParentBox>,
+    ) {
+        for (index, node) in nodes.iter().enumerate() {
             match node {
                 HtmlDocumentNode::Text(text) => self.add_text(text, inherited),
                 HtmlDocumentNode::Element { tag, .. } if tag == "br" => {
@@ -73,7 +89,14 @@ impl VerticalInlinePlan {
                     tag,
                     attributes,
                     children,
-                } => self.add_element(*node_id, tag, attributes, children, inherited),
+                } => self.add_element(
+                    *node_id,
+                    tag,
+                    attributes,
+                    children,
+                    inherited,
+                    parent_box.map(|parent| (index, parent)),
+                ),
             }
         }
     }

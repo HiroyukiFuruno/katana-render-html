@@ -1,6 +1,7 @@
 use super::super::layout::HtmlLayoutRenderer;
-use super::super::style::{CssPosition, CssWritingMode};
-use super::{ColumnItem, CssStyle, InlineEvent, VerticalInlinePlan};
+use super::super::style::CssPosition;
+use super::super::types::LayoutContext;
+use super::{ColumnItem, CssStyle, HtmlDocumentNode, InlineEvent, VerticalInlinePlan};
 
 #[cfg(test)]
 #[path = "layout_vertical_inline_paint_tests.rs"]
@@ -12,11 +13,32 @@ impl VerticalInlinePlan {
         renderer: &mut HtmlLayoutRenderer,
         origin: (f32, f32),
         width: f32,
-        mode: CssWritingMode,
+        layout: LayoutContext<'_>,
+        nodes: &[HtmlDocumentNode],
     ) {
+        let mode = layout.style.text_flow.writing_mode;
         let mut owners = Vec::new();
         for event in &self.events {
             match event {
+                InlineEvent::ChildBox {
+                    index,
+                    item,
+                    containing_width,
+                    center_offset,
+                } => {
+                    let center = origin.0 + self.columns.column_center(*item, width, mode);
+                    let x = center - *center_offset;
+                    let (dx, dy) = layout.static_flow_offset;
+                    let child = LayoutContext::new(
+                        x,
+                        origin.1,
+                        *containing_width,
+                        layout.style,
+                        layout.details,
+                    )
+                    .with_static_flow_offset(dx, dy);
+                    renderer.render_node_with_layout_context(&nodes[*index], child);
+                }
                 InlineEvent::Enter(node_id) => {
                     owners.push(enter_fragment(renderer, *node_id));
                 }
