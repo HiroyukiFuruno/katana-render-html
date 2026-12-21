@@ -22,11 +22,6 @@ impl HtmlLayoutRenderer {
         };
         self.ownership.leading_child_margins.push(leading);
         self.ownership.trailing_child_margins.push(trailing);
-        if matches!(element.tag, "html" | "body") {
-            style.min_height = style
-                .min_height
-                .max((self.viewport_height - style.margin_top - style.margin_bottom).max(0.0));
-        }
     }
 
     fn leading_child_margin(

@@ -85,27 +85,19 @@ fn render_layout_body(
         super::style::CssStyle::document_root(viewport.logical_width(), viewport.logical_height());
     let styles = super::layout_viewport_overflow::viewport_styles(nodes, &root_style);
     renderer.viewport_overflow = Some(styles.overflow);
-    if let Some((owner, fill)) = styles.background {
-        renderer.canvas_background_owner = Some(owner);
-        let mut canvas = root_style.clone();
-        canvas.background = Some(fill);
-        renderer.svg.push_str(&super::svg::box_svg(
-            renderer.next_gradient_id,
-            0.0,
-            0.0,
-            width,
-            viewport.logical_height(),
-            &canvas,
-        ));
-        renderer.next_gradient_id += 1;
-        renderer.document_paint_start = renderer.svg.len();
-    }
-    renderer.render_nodes(
+    let gradient = styles
+        .background
+        .and_then(|background| background.prepare(renderer, &root_style));
+    let bottom = renderer.render_nodes(
         nodes,
         0.0,
         0.0,
         width,
         &root_style,
         super::types::DetailsContext::NONE,
-    )
+    );
+    if let Some(background) = gradient {
+        background.paint_gradient(renderer, root_style);
+    }
+    bottom
 }

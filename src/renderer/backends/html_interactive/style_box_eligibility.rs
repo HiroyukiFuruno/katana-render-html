@@ -5,6 +5,7 @@ impl CssStyle {
         // 親の列にまとめると、子の横幅を解決して描画を切り取るボックスがなくなる。
         self.has_plain_static_box()
             && !self.clips_overflow()
+            && self.inset_clip.is_none()
             && self.width.is_none()
             && self.min_width.is_none()
             && self.max_width.is_none()

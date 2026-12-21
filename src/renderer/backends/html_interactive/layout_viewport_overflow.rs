@@ -1,5 +1,6 @@
 use super::super::html_browser::HtmlBrowserOverflowPolicy;
 use super::super::html_document::HtmlDocumentNode;
+use super::layout_canvas_background::CanvasBackground;
 use super::style::{CssOverflowAxis, CssStyle};
 use taffy::style::Display;
 
@@ -11,7 +12,7 @@ pub(super) struct HtmlViewportOverflowPolicy {
 
 pub(super) struct ViewportStyles {
     pub(super) overflow: HtmlViewportOverflowPolicy,
-    pub(super) background: Option<(u64, String)>,
+    pub(super) background: Option<CanvasBackground>,
 }
 
 struct RootElement<'a> {
@@ -98,7 +99,12 @@ pub(super) fn viewport_styles(nodes: &[HtmlDocumentNode], inherited: &CssStyle) 
         },
         background: root
             .background()
-            .or_else(|| visible_body.and_then(RootElement::background)),
+            .or_else(|| visible_body.and_then(RootElement::background))
+            .map(|(owner_node_id, fill)| CanvasBackground {
+                root_node_id: root.id,
+                owner_node_id,
+                fill,
+            }),
     }
 }
 

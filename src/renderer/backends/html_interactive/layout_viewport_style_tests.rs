@@ -127,12 +127,18 @@ fn canvas_background_uses_first_direct_body_only_if_html_is_transparent() {
         let nodes = html(vec![body.clone()], style);
         assert_eq!(
             viewport_styles(&nodes, &inherited).background,
-            Some((3, "#edf2f7".into()))
+            Some(CanvasBackground {
+                root_node_id: 1,
+                owner_node_id: 3,
+                fill: "#edf2f7".into()
+            })
         );
     }
     let nodes = html(vec![body.clone()], "background:#fff");
     assert_eq!(
-        viewport_styles(&nodes, &inherited).background.map(|b| b.0),
+        viewport_styles(&nodes, &inherited)
+            .background
+            .map(|b| b.owner_node_id),
         Some(1)
     );
     let nested = html(vec![element(2, "section", "", vec![body])], "");
