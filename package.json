@@ -7,12 +7,12 @@
     "source-lines-test": "python3 -B node_modules/katana-render-validation/scripts/source-quality/file_length_test.py"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
-    "@moonrepo/cli": "2.6.9",
-    "@swc/core": "1.16.30",
+    "@biomejs/biome": "^2.6.11",
+    "@moonrepo/cli": "^2.6.10",
+    "@swc/core": "^1.16.32",
     "katana-render-validation": "github:HiroyukiFuruno/katana-render-validation#aa849302d0bb5735e494a2183d073bb0a64fad4b",
-    "playwright": "1.66.0",
-    "typescript": "7.0.2",
-    "zod": "4.6.7"
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
+    "zod": "^4.6.7"
   }
 }

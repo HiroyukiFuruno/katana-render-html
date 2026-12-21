@@ -26,7 +26,7 @@ COVERAGE_TEST_ONLY_IGNORE_FILENAME_REGEX := "(^|[/\\\\])scripts[/\\\\]html[/\\\\
 html-performance-lock-pin-check:
     python3 -m unittest discover -s scripts/release -p verify_html_performance_evidence_test.py -k test_current_harness_lock_matches_explicit_pin --failfast
 
-# 所有する依存を更新し、公開済みの描画クレートとの版契約を維持する。
+# 最新安定版に更新し、計測用の依存もHTML本体の解決結果に揃える。
 update:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -41,13 +41,18 @@ update:
     if [[ "$(node --version)" != "v$node_version" ]]; then
       [[ "$(npm exec --yes --package="node@$node_version" -- node --version)" == "v$node_version" ]]
     fi
-    {{CARGO}} +stable upgrade --incompatible allow --pinned allow \
-      --exclude katana-js-runtime --exclude katana-render-contract \
-      --exclude katana-render-support --exclude katana-svg-engine --exclude katana-diagram-bridge \
-      --exclude html5ever --exclude markup5ever
-    {{CARGO}} +stable upgrade --incompatible allow --package html5ever --package markup5ever
+    {{CARGO}} +stable upgrade --incompatible allow
     {{CARGO}} +stable update
-    bun update --latest '!katana-render-validation'
+    python3 -B scripts/release/update_html_harness.py
+    {{CARGO}} +stable update --manifest-path scripts/html/performance-harness/Cargo.toml
+    validation_repo=HiroyukiFuruno/katana-render-validation
+    validation_tip="$(git ls-remote --exit-code "https://github.com/$validation_repo.git" refs/heads/main | cut -f1)"
+    [[ "$validation_tip" =~ ^[0-9a-f]{40}$ ]]
+    validation_ref="github:$validation_repo#$validation_tip"
+    if [[ "$(node -p 'require("./package.json").devDependencies["katana-render-validation"]')" != "$validation_ref" ]]; then
+      bun add --dev "katana-render-validation@$validation_ref"
+    fi
+    bun update --latest
     bun install --frozen-lockfile
     printf '%s\n' "$node_version" > .node-version
 
@@ -98,83 +103,6 @@ capacity-admission:
         python3 scripts/build/initialize_ci_capacity_state.py --root "{{REPO_ROOT}}" --repository-reference >&2; \
       fi; \
       python3 scripts/build/cargo_capacity_guard.py --root "{{REPO_ROOT}}" --target "{{REPO_ROOT}}/target" --state "{{REPO_ROOT}}/tmp/.cargo-capacity-guard-v2.json" --require-capacity --print-json
-
-# stage90の84条件catalogをChrome/font observer付きで作成する。
-html-performance-catalog-captures output_root prior_observation='' prior_finalized='' chrome_executable='' chrome_sha256='' font_observer='false' diagnostic_conditions='':
-    @set -euo pipefail; root={{quote(output_root)}}; retention=(); if [[ -n {{quote(prior_observation)}} || -n {{quote(diagnostic_conditions)}} ]]; then retention+=(--keep-previous); fi; python3 scripts/hooks/managed_validation_output.py --family html-stage90 --output "$root" ${retention[@]+"${retention[@]}"} -- just html-performance-catalog-captures-owned "$root" {{quote(prior_observation)}} {{quote(prior_finalized)}} {{quote(chrome_executable)}} {{quote(chrome_sha256)}} {{quote(font_observer)}} {{quote(diagnostic_conditions)}}
-
-[private]
-html-performance-catalog-captures-owned output_root prior_observation='' prior_finalized='' chrome_executable='' chrome_sha256='' font_observer='false' diagnostic_conditions='':
-    @set -euo pipefail; \
-      output_relative={{quote(output_root)}}; \
-      prior_observation={{quote(prior_observation)}}; \
-      prior_finalized={{quote(prior_finalized)}}; \
-      chrome_executable={{quote(chrome_executable)}}; \
-      chrome_sha256={{quote(chrome_sha256)}}; \
-      font_observer={{quote(font_observer)}}; \
-      diagnostic_conditions={{quote(diagnostic_conditions)}}; \
-      if [[ "$font_observer" != true && "$font_observer" != false ]]; then echo "font observer must be true or false" >&2; exit 2; fi; \
-      if [[ -n "$chrome_executable" || -n "$chrome_sha256" ]]; then \
-        if [[ "$chrome_executable" != /* || ! -f "$chrome_executable" || ! "$chrome_sha256" =~ ^[a-f0-9]{64}$ ]]; then echo "Chrome requires an absolute executable path and SHA-256 pin" >&2; exit 2; fi; \
-      elif [[ "$font_observer" == true ]]; then echo "font observer requires a pinned Chrome executable" >&2; exit 2; fi; \
-      if [[ -n "$prior_observation" || -n "$prior_finalized" ]]; then \
-        if [[ -z "$prior_observation" || -z "$prior_finalized" || ! -f "$prior_observation" || ! -f "$prior_finalized" || -L "$prior_observation" || -L "$prior_finalized" ]]; then echo "resume requires both regular prior observation and finalized manifests" >&2; exit 2; fi; \
-      fi; \
-      if [[ -n "$diagnostic_conditions" && ( "$font_observer" != true || -n "$prior_observation" ) ]]; then echo "selected condition diagnostics require a pinned observer and a fresh capture" >&2; exit 2; fi; \
-      if [[ ! "$output_relative" =~ ^tmp/html-performance-stage90/[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then echo "output root must be tmp/html-performance-stage90/<run-id>" >&2; exit 2; fi; \
-      run_root={{quote(REPO_ROOT)}}/"$output_relative"; \
-      tmp_root={{quote(REPO_ROOT + "/tmp")}}; \
-      stage_root={{quote(REPO_ROOT + "/tmp/html-performance-stage90")}}; \
-      if [[ -L "$tmp_root" || -L "$stage_root" ]]; then echo "refusing symlinked HTML stage90 output parent" >&2; exit 1; fi; \
-      if [[ -e "$tmp_root" && ! -d "$tmp_root" || -e "$stage_root" && ! -d "$stage_root" ]]; then echo "HTML stage90 output parent is not a directory" >&2; exit 1; fi; \
-      if [[ -e "$run_root" || -L "$run_root" ]]; then echo "refusing existing HTML stage90 output root: $run_root" >&2; exit 1; fi; \
-      if [[ ! -e "$tmp_root" ]]; then mkdir "$tmp_root"; fi; \
-      if [[ -L "$tmp_root" || ! -d "$tmp_root" ]]; then echo "HTML stage90 tmp root changed during creation" >&2; exit 1; fi; \
-      if [[ ! -e "$stage_root" ]]; then mkdir "$stage_root"; fi; \
-      if [[ -L "$stage_root" || ! -d "$stage_root" || -e "$run_root" || -L "$run_root" ]]; then echo "HTML stage90 output path changed during creation" >&2; exit 1; fi; \
-      mkdir "$run_root"; \
-      bun scripts/html/fidelity-acceptance-cli.ts catalog-stage90-plan "$run_root/plan.json"; \
-      just capacity-admission; \
-      python3 scripts/build/cargo_capacity_guard.py --root {{quote(REPO_ROOT)}} --target {{quote(REPO_ROOT + "/target")}} --state {{quote(REPO_ROOT + "/tmp/.cargo-capacity-guard-v2.json")}} -- {{HTML84_CARGO}} test --release -p katana-render-html --lib --no-run --locked --message-format=json > "$run_root/test-build.jsonl"; \
-      if [[ -n "$diagnostic_conditions" ]]; then \
-        read -r -a selected <<< "$diagnostic_conditions"; \
-        bun scripts/html/fidelity-acceptance-cli.ts catalog-stage90-diagnostic-capture "$run_root/test-build.jsonl" "$run_root/plan.json" "$run_root/captures" --diagnostic-conditions "${selected[@]}" --chrome-executable "$chrome_executable" --chrome-executable-sha256 "$chrome_sha256" --font-observer; \
-        test -s "$run_root/captures/catalog-stage90-diagnostic-captures.json"; \
-        exit; \
-      fi; \
-      capture_args=(catalog-stage90-capture "$run_root/test-build.jsonl" "$run_root/plan.json" "$run_root/captures"); \
-      if [[ -n "$prior_observation" ]]; then capture_args+=("$prior_observation" "$prior_finalized"); fi; \
-      if [[ -n "$chrome_executable" ]]; then capture_args+=(--chrome-executable "$chrome_executable" --chrome-executable-sha256 "$chrome_sha256"); fi; \
-      if [[ "$font_observer" == true ]]; then capture_args+=(--font-observer); fi; \
-      bun scripts/html/fidelity-acceptance-cli.ts "${capture_args[@]}"; \
-      test -s "$run_root/captures/catalog-stage90-captures.json"
-
-# stage90 manifestから84条件をproducerへ渡す。引数と閾値は固定元を維持する。
-html-performance-evidence-produce catalog_manifest max_conditions='' condition_id='' resume_batch='' capture_launch_env='' reference_mode='fixed':
-    @set -euo pipefail; \
-      manifest={{quote(catalog_manifest)}}; \
-      if [[ ! -f "$manifest" || -L "$manifest" ]]; then echo "catalog stage90 capture manifest is missing or not a regular file: $manifest" >&2; exit 2; fi; \
-      report_path={{quote(HTML_INTERACTION_REPORT)}}; \
-      if [[ "${GITHUB_ACTIONS:-}" == true ]]; then \
-        binding_path="{{REPO_ROOT}}/tmp/html-performance-capacity/binding.json"; \
-        binding_sha256="$(python3 scripts/build/initialize_ci_capacity_state.py --root "{{REPO_ROOT}}" --interaction-report "$report_path")"; \
-        capacity_args=(--capacity-binding "$binding_path" --capacity-binding-sha256 "$binding_sha256"); \
-      else \
-        capacity_args=(--interaction-report "$report_path"); \
-      fi; \
-      batch_args=(); \
-      max_conditions={{quote(max_conditions)}}; \
-      condition_id={{quote(condition_id)}}; \
-      resume_batch={{quote(resume_batch)}}; \
-      capture_launch_env={{quote(capture_launch_env)}}; \
-      reference_mode={{quote(reference_mode)}}; \
-      if [[ "$reference_mode" == fixed ]]; then batch_args+=(--fixed-reference); \
-      elif [[ "$reference_mode" != paired ]]; then echo 'invalid performance reference mode' >&2; exit 2; fi; \
-      if [[ -n "$max_conditions" ]]; then batch_args+=(--max-conditions "$max_conditions"); fi; \
-      if [[ -n "$condition_id" ]]; then batch_args+=(--condition-id "$condition_id"); fi; \
-      if [[ -n "$resume_batch" ]]; then batch_args+=(--resume-batch "$resume_batch"); fi; \
-      if [[ -n "$capture_launch_env" ]]; then batch_args+=(--capture-launch-environment "$capture_launch_env"); fi; \
-      {{HTML_PERFORMANCE_SCIPY_ENV}} python3 scripts/release/run_html_performance.py --bootstrap {{HTML_PERFORMANCE_REPLAY_ARGS}}produce --repo "{{REPO_ROOT}}" "${capacity_args[@]}" --catalog-plan "$manifest" ${batch_args[@]+"${batch_args[@]}"}
 
 # 同一sourceの時間と保持メモリを再検証し、全84条件と現行memory policyを要求する。
 html-performance-nonregression-check evidence_dir='':
@@ -242,3 +170,4 @@ performance-coverage-result-check:
     python3 scripts/release/native_coverage_local_aggregate.py --repo "{{REPO_ROOT}}" --producer performance
 
 import 'scripts/html/fidelity.just'
+import 'scripts/html/performance.just'

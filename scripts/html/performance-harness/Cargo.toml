@@ -24,13 +24,13 @@ candidate = ["dep:candidate", "dep:image", "dep:url"]
 [dependencies]
 baseline = { package = "katana-render-runtime", version = "=0.4.23", registry = "crates-io", optional = true }
 candidate = { package = "katana-render-html", path = "../../../", optional = true }
-katana-render-support = { version = "=0.1.0", registry = "crates-io" }
-sha2 = "0.11"
-nix = { version = "0.31.3", default-features = false, features = ["resource"] }
-serde_json = "1"
-serde = { version = "1", features = ["derive"] }
+katana-render-support = { version = "0.1.0", registry = "crates-io" }
+sha2 = "0.11.3"
+nix = { version = "0.32.0", default-features = false, features = ["resource"] }
+serde_json = "1.0.157"
+serde = { version = "1.0.230", features = ["derive"] }
 image = { version = "0.25.10", default-features = false, features = ["png"], optional = true }
-url = { version = "2.5.8", optional = true }
+url = { version = "2.5.9", optional = true }
 
 [dev-dependencies]
-tempfile = "3"
+tempfile = "3.27.0"
