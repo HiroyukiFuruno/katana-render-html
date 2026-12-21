@@ -74,3 +74,58 @@ fn action_pointer_case_clicks_authored_fixture_at_all_performance_viewports() ->
     }
     Ok(())
 }
+
+#[test]
+fn event_click_follows_the_button_when_an_input_precedes_it() -> TestResult {
+    let html = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/html/aspects/script-events.html"
+    ));
+    for (width, height) in ACTION_POINTER_VIEWPORTS {
+        let mut session = super::super::support::start_with_viewport(html, width, height)?;
+        let field = session
+            .runtime
+            .query_feature_node("#field")
+            .ok_or("missing input")?
+            .0;
+        let button = session
+            .runtime
+            .query_feature_node("button")
+            .ok_or("missing button")?
+            .0;
+        super::pointer::pointer_click_with_trace(&mut session, field)?;
+        // 旧測定での送信位置は、入力欄の幅を反映したレイアウトでは入力欄に当たる。
+        let old = session
+            .hit_target_at(37.329_987, 21.5)
+            .ok_or("old point is outside the input")?;
+        assert_eq!(old.node_id, field);
+        let target = session
+            .hit_targets
+            .iter()
+            .find(|hit| hit.node_id == button)
+            .ok_or("missing submit hit target")?;
+        let center = (
+            target.x + target.width / 2.0,
+            target.y + target.height / 2.0,
+        );
+        assert_eq!(
+            session
+                .hit_target_at(center.0, center.1)
+                .map(|hit| hit.node_id),
+            Some(button)
+        );
+        let steps = super::pointer::pointer_click_with_trace(&mut session, button)?;
+        assert_eq!(steps.len(), 3);
+        for step in steps {
+            assert_eq!(step["targetNodeId"], button);
+            assert_eq!(step["x"], center.0);
+            assert_eq!(step["y"], center.1);
+        }
+        let result = session
+            .runtime
+            .observe_feature_state("document.querySelector('#result').textContent")
+            .map_err(to_string)?;
+        assert_eq!(result, "capture>bubble>capture>bubble>submit");
+    }
+    Ok(())
+}

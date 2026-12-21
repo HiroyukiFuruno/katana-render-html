@@ -140,6 +140,10 @@ def _child_environment(identity: str) -> dict[str, str]:
 
 
 def run_mode(mode: str, arguments: Sequence[str]) -> int:
+    if mode == "produce" and "--fixed-reference" in arguments:
+        from html_performance_fixed_preflight import preflight
+
+        preflight(ROOT, arguments)
     before = installed_identity(SCIPY_VERSION, NUMPY_VERSION)
     environment = _child_environment(before)
 
