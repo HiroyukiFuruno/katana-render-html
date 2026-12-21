@@ -79,7 +79,7 @@ runtime-bundle-check:
 html-validation-script-tests:
     mkdir -p tmp
     bun test --path-ignore-patterns 'tmp/**' \
-      ./scripts/html/writing-mode-evidence_test.ts \
+      ./scripts/html/writing-mode-evidence_test.ts ./scripts/html/fidelity-scheduling_test.ts \
       ./scripts/html/reference-capture_test.ts ./scripts/html/fidelity-suite_test.ts \
       ./scripts/html/scroll-coverage_test.ts ./scripts/html/performance-history_test.ts \
       ./scripts/html/toc-fidelity_test.ts ./scripts/html/interaction-suite_test.ts \
