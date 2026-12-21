@@ -9,6 +9,7 @@ from unittest.mock import patch
 import html_performance_host_load as observer
 import html_performance_host_load_validation as host
 import verify_html_performance_evidence as gate
+from html_performance_observer_sources import observer_paths
 
 
 class CurrentHostLoadPreflightTest(unittest.TestCase):
@@ -112,9 +113,12 @@ class CurrentHostLoadPreflightTest(unittest.TestCase):
             host.SHARED_NATIVE_PROCESS: (host.SHARED_NATIVE_PROCESS_SHA256, 1),
         }
         history = sorted(host.HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256)
+        root = Path(__file__).resolve().parents[2]
+        current = host._observer_source_records(root, observer_paths(root))
         for digest in (host.HTML_OWNER_CPU_PRODUCER_SHA256, *history):
             with self.subTest(producer=digest):
-                pinned = {**records, host.PRODUCER: (digest, 1)}
+                sources = current if digest == host.HTML_OWNER_CPU_PRODUCER_SHA256 else {host.PRODUCER: (digest, 1)}
+                pinned = {**records, **sources}
                 self.assertEqual(host._method(pinned), "cpu-busy")
                 for path in (host.ADAPTER, host.FREEZE_HELPER, host.SHARED_NATIVE_PROCESS):
                     with self.subTest(path=path), self.assertRaisesRegex(ValueError, "unreviewed"):

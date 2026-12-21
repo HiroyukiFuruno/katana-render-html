@@ -7,7 +7,9 @@ import html_performance_host_load_validation as host
 import verify_html_performance_evidence as gate
 from html_performance_host_load_test_support import cpu_times
 from html_performance_load_fixtures import LoadFixture, worker
-from html_performance_load_sources_cases import CurrentHostLoadPreflightTest as CurrentHostLoadPreflightTest
+from html_performance_load_sources_cases import (
+    CurrentHostLoadPreflightTest as CurrentHostLoadPreflightTest,
+)
 from html_performance_partial_load_cases import PartialWorkerTest as PartialWorkerTest
 
 

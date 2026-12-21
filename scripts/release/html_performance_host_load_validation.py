@@ -5,8 +5,17 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from html_performance_observer_sources import (
+    HTML_OWNER_CPU_PRODUCER_SHA256 as HTML_OWNER_CPU_PRODUCER_SHA256,
+)
+from html_performance_observer_sources import PRODUCER as PRODUCER
+from html_performance_observer_sources import (
+    has_split_collector,
+    observer_paths,
+    reviewed_program,
+)
+from html_performance_worker_pairs import verify_cpu_worker_pair
 from html_performance_worker_pairs import (
-    verify_cpu_worker_pair,
     verify_partial_worker_pairs as verify_partial_worker_pairs,
 )
 
@@ -60,12 +69,10 @@ HISTORICAL_CPU_PRODUCER_SHA256 = frozenset({
 })
 CPU_ADAPTER_SHA256 = "bbfc04542a16b94527431f3288f2f303c34b7940b6ef675f1fab44b94edbd5e2"
 FREEZE_HELPER_SHA256 = "f1af786e65b005b7d1b7ac238455d922fd2d0bbaf456652cf95c12596161f42b"
-PRODUCER = "scripts/release/produce_html_performance_evidence.py"
 ADAPTER = "scripts/release/html_performance_host_load.py"
 FREEZE_HELPER = "scripts/release/html_performance_frozen_binary.py"
-# 固定基準では候補だけを起動し、各試行は従来と同じ共有排他とCPU観測を通す。
-HTML_OWNER_CPU_PRODUCER_SHA256 = "a2490b9cc5402b9409920684fe6abb0e65bf819a569b06515863952b188cc791"
 HISTORICAL_HTML_OWNER_CPU_PRODUCER_SHA256 = frozenset({
+    "a2490b9cc5402b9409920684fe6abb0e65bf819a569b06515863952b188cc791",
     "4d01a3f79f3e0583256d3f82e0bcbb1c2114fd34af7ad47a0e7c7d7fa060186d",
     "f65d0c685c0ab371d86ce00b3307dd86468fb62e07b12d543dab58148c98e514",
     "5419ecbeab417d4c27def3ac6dcdbcc582ef1308a52e8c6dc856f088d75fd00b",
@@ -81,6 +88,11 @@ SHARED_NATIVE_PROCESS_SHA256 = "fab3da1783d121d1a5e40a5d36459fea38385118cdd41d97
 
 def _method(records: Mapping[str, tuple[str, int]]) -> str:
     producer = records.get(PRODUCER, ("", 0))[0]
+    if producer == HTML_OWNER_CPU_PRODUCER_SHA256:
+        if not reviewed_program(records):
+            raise ValueError("unreviewed host-load producer source set")
+    elif has_split_collector(records):
+        raise ValueError("unreviewed host-load producer source mix")
     if producer in LEGACY_PRODUCER_SHA256:
         return "legacy-load-average"
     if records.get(ADAPTER, ("", 0))[0] == CPU_ADAPTER_SHA256:
@@ -119,7 +131,8 @@ def require_current_cpu_observer_sources(root: Path) -> None:
 
 def require_html_owner_cpu_observer_sources(root: Path) -> None:
     """分離先の計測は共有実装を固定したHTML所有repoのソースで開始する。"""
-    records = _observer_source_records(root, (PRODUCER, ADAPTER, FREEZE_HELPER, SHARED_NATIVE_PROCESS))
+    names = (*observer_paths(root), ADAPTER, FREEZE_HELPER, SHARED_NATIVE_PROCESS)
+    records = _observer_source_records(root, names)
     if _method(records) != "cpu-busy" or records[PRODUCER][0] != HTML_OWNER_CPU_PRODUCER_SHA256:
         raise ValueError("current HTML host-load producer is not the CPU observer")
 
