@@ -76,6 +76,15 @@ impl CssStyle {
         self.localize_font_family();
     }
 
+    pub(in super::super) fn localize_control_arial(&mut self) {
+        // Chrome は計算値を Arial のまま保ち、未収録の文字に言語別の代替書体を使う。
+        self.font_context.localized_family = SvgRasterizeOps::resolve_html_font_family(
+            Some("Arial, sans-serif"),
+            self.effective_font_language(),
+        )
+        .map(Arc::from);
+    }
+
     pub(super) fn localize_font_family(&mut self) {
         let family = self
             .font_context
