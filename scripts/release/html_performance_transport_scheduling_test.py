@@ -1,6 +1,8 @@
 """並列の証跡コピーが公開順序と失敗時の回収を守ることを検査する。"""
 from __future__ import annotations
 
+import os
+import platform
 import shutil
 import unittest
 from pathlib import Path
@@ -46,8 +48,8 @@ class TransportSchedulingTest(unittest.TestCase):
             if source.name == "c":
                 second_finished.set()
 
-        with (patch.object(transport.platform, "system", return_value="Darwin"),
-              patch.object(transport.os, "process_cpu_count", return_value=6),
+        with (patch.object(platform, "system", return_value="Darwin"),
+              patch.object(os, "process_cpu_count", return_value=6),
               patch.object(transport, "_clone_transport_file", side_effect=transfer)):
             index = transport.write_transport_bundle(self.bundle, "a" * 40, self.refs, [], staging=self.staging)
         self.assertEqual(threads["b"], get_ident())
@@ -73,8 +75,8 @@ class TransportSchedulingTest(unittest.TestCase):
             if source.name == "c":
                 finished.set()
 
-        with (patch.object(transport.platform, "system", return_value="Darwin"),
-              patch.object(transport.os, "process_cpu_count", return_value=6),
+        with (patch.object(platform, "system", return_value="Darwin"),
+              patch.object(os, "process_cpu_count", return_value=6),
               patch.object(transport, "_clone_transport_file", side_effect=transfer)):
             with self.assertRaisesRegex(OSError, "copy refused"):
                 transport.write_transport_bundle(self.bundle, "a" * 40, self.refs, [], staging=self.staging)
