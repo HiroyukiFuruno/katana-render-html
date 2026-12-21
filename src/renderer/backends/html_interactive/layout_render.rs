@@ -81,14 +81,25 @@ fn render_layout_body(
     let width = viewport
         .logical_width()
         .max(super::constants::MIN_LAYOUT_WIDTH);
-    let root_style = super::style::CssStyle::browser_default_for_viewport(
-        viewport.logical_width(),
-        viewport.logical_height(),
-    );
-    renderer.viewport_overflow = Some(super::layout_viewport_overflow::viewport_overflow_policy(
-        nodes,
-        &root_style,
-    ));
+    let root_style =
+        super::style::CssStyle::document_root(viewport.logical_width(), viewport.logical_height());
+    let styles = super::layout_viewport_overflow::viewport_styles(nodes, &root_style);
+    renderer.viewport_overflow = Some(styles.overflow);
+    if let Some((owner, fill)) = styles.background {
+        renderer.canvas_background_owner = Some(owner);
+        let mut canvas = root_style.clone();
+        canvas.background = Some(fill);
+        renderer.svg.push_str(&super::svg::box_svg(
+            renderer.next_gradient_id,
+            0.0,
+            0.0,
+            width,
+            viewport.logical_height(),
+            &canvas,
+        ));
+        renderer.next_gradient_id += 1;
+        renderer.document_paint_start = renderer.svg.len();
+    }
     renderer.render_nodes(
         nodes,
         0.0,

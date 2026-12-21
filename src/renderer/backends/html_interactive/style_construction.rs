@@ -29,6 +29,13 @@ impl CssStyle {
         )
     }
 
+    pub(in super::super) fn document_root(width: f32, height: f32) -> Self {
+        // 言語による初期書体の選択は、部品の既定値や継承の下地を作る段階では行わない。
+        let mut root = Self::browser_default_for_viewport(width, height);
+        root.localize_font_family();
+        root
+    }
+
     fn default_with_text_defaults(
         viewport_width: f32,
         viewport_height: f32,
@@ -82,7 +89,7 @@ impl CssStyle {
     ) -> Self {
         let started = super::super::text_measurement_diagnostic::start_style_timing();
         let mut style = Self::from_element_attributes_body(tag, attributes, inherited);
-        style.resolve_font_context(attribute(attributes, "lang"), inherited);
+        style.resolve_font_context(attribute(attributes, "lang"));
         super::super::text_measurement_diagnostic::record_style_timing(started);
         style
     }

@@ -17,8 +17,7 @@ impl CssStyle {
         self.input_author_frame_override = candidate.appearance_none
             || (candidate.explicit_background && input_background_overrides_native_frame(source))
             || candidate.explicit_border
-            || candidate.explicit_border_radius
-            || candidate.explicit_padding;
+            || candidate.explicit_border_radius;
     }
 }
 
@@ -86,6 +85,12 @@ mod tests {
         let mut style = CssStyle::browser_default();
         style.apply_input_frame_author_override(Some(source));
         style
+    }
+
+    #[test]
+    fn padding_alone_does_not_override_the_native_frame() {
+        assert!(!input_style("padding:8px").input_author_frame_override);
+        assert!(input_style("padding:8px;border:1px solid").input_author_frame_override);
     }
 
     #[test]

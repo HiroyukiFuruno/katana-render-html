@@ -3,13 +3,38 @@ use super::super::constants::MIN_LAYOUT_WIDTH;
 use super::super::document::{node_text, wrap_text_with_style};
 use super::super::style::CssStyle;
 use super::InlineMeasurement;
-use crate::markdown::svg_rasterize::SvgRasterizeOps;
 use taffy::style::{AlignItems, AlignItemsKeyword, Display};
 
 pub(super) struct AtomicLineMetrics {
     pub(super) width: f32,
     pub(super) height: f32,
     pub(super) baseline: f32,
+}
+
+pub(super) fn inline_box_metrics(
+    node: &HtmlDocumentNode,
+    inherited: &CssStyle,
+    available: f32,
+) -> Option<AtomicLineMetrics> {
+    if let HtmlDocumentNode::Element {
+        tag, attributes, ..
+    } = node
+        && tag == "img"
+    {
+        let mut style = CssStyle::from_element(tag, attributes, inherited);
+        if !style.inline_block || style.display == Display::None {
+            return None;
+        }
+        style.resolve_margin_against_inline_size(available);
+        let (width, height) =
+            super::super::layout_media::inline_image_dimensions(attributes, &style, available)?;
+        return Some(AtomicLineMetrics {
+            width,
+            height,
+            baseline: height,
+        });
+    }
+    inline_flex_metrics(node, inherited, available)
 }
 
 pub(super) fn inline_flex_metrics(
@@ -91,16 +116,9 @@ fn flex_cross_alignment(style: &CssStyle, height: f32, content_height: f32) -> f
 }
 
 fn inline_flex_baseline(text: &str, style: &CssStyle) -> Option<f32> {
-    SvgRasterizeOps::html_text_baseline_for_text(
-        text,
-        style.used_font_family(),
-        style.font_size,
-        style.font_weight,
-        style.italic,
-        style.line_height,
-        style.normal_line_height,
-    )
-    .map(|baseline| style.border_top_width() + style.padding_top + baseline)
+    style
+        .line_baseline(text)
+        .map(|baseline| style.border_top_width() + style.padding_top + baseline)
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -145,43 +163,5 @@ mod tests {
 }
 
 #[cfg(test)]
-mod alignment_tests {
-    use super::{CssStyle, flex_cross_alignment};
-
-    #[test]
-    fn parsed_cross_alignment_preserves_unsafe_and_safe_offsets() {
-        let alignments = [
-            (None, 0.0),
-            (Some("center"), 10.0),
-            (Some("unsafe center"), 10.0),
-            (Some("safe center"), 0.0),
-            (Some("end"), 20.0),
-            (Some("unsafe end"), 20.0),
-            (Some("safe end"), 0.0),
-            (Some("flex-end"), 20.0),
-            (Some("unsafe flex-end"), 20.0),
-            (Some("safe flex-end"), 0.0),
-        ];
-        for direction in ["row", "row-reverse", "column", "column-reverse"] {
-            for (alignment, expected_offset) in alignments {
-                assert_cross_alignment_case(direction, alignment, expected_offset);
-            }
-        }
-    }
-
-    fn assert_cross_alignment_case(direction: &str, alignment: Option<&str>, expected_offset: f32) {
-        let mut style = CssStyle::browser_default();
-        style.apply("flex-direction", direction);
-        assert_eq!(style.align_items, None);
-        if let Some(alignment) = alignment {
-            style.apply("align-items", alignment);
-            assert!(style.align_items.is_some(), "{alignment}");
-        }
-        assert_eq!(
-            flex_cross_alignment(&style, 40.0, 20.0),
-            expected_offset,
-            "{direction} {alignment:?}"
-        );
-        assert_eq!(flex_cross_alignment(&style, 10.0, 20.0), 0.0);
-    }
-}
+#[path = "layout_inline_flex_alignment_tests.rs"]
+mod alignment_tests;

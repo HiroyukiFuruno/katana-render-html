@@ -1,5 +1,6 @@
 use super::{
-    FIXTURE, HtmlBrowserPixelFormat, HtmlBrowserSession, RasterObserverScope, interaction_session,
+    HtmlBrowserPixelFormat, HtmlBrowserSession, RasterObserverScope, generic_sans_fixture,
+    session_from_fixture,
 };
 use katana_svg_engine::markdown::svg_rasterize::{
     FontSourceCaptureMode as Mode,
@@ -14,7 +15,7 @@ const RGBA_CHANNELS: usize = 4;
 fn observe_session(mode: Mode) -> Result<FrameRecord, String> {
     let observer = RasterObserverScope::enter();
     let started = matches!(mode, Mode::Measure).then(Instant::now);
-    let mut session = interaction_session()?;
+    let mut session = session_from_fixture(&generic_sans_fixture())?;
     let session_ns = elapsed(started);
     let (pixels, sha) = frame_payload(&session)?;
     let close_started = matches!(mode, Mode::Measure).then(Instant::now);
@@ -55,7 +56,7 @@ fn diagnostic_rejects_an_otherwise_valid_file_arm_with_a_dropped_event() -> Resu
 #[test]
 fn diagnose_real_interaction_file_vs_sharedfile_stage_costs() -> Result<(), String> {
     file_shared_diagnostic::diagnose_real_interaction_file_vs_sharedfile_stage_costs(
-        FIXTURE,
+        &generic_sans_fixture(),
         observe_session,
     )
 }

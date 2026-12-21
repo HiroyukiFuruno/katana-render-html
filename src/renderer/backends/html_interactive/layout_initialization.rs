@@ -71,6 +71,7 @@ impl HtmlLayoutRenderer {
             input_values: input_values.clone(),
             input_author_frame_sources: input_author_frame_sources.clone(),
             focused_input,
+            device_scale_factor: viewport.device_scale_factor,
             viewport_height: viewport.logical_height(),
             viewport_width: viewport.logical_width(),
             clickable_nodes: clickable_nodes.clone(),

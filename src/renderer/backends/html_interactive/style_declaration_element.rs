@@ -81,6 +81,10 @@ impl CssStyle {
         {
             return;
         }
+        if declaration.name.eq_ignore_ascii_case("clip-path") {
+            self.apply_clip_path(&declaration.value, inherited);
+            return;
+        }
         if self.apply_inherited_non_font_declaration(declaration, inherited) {
             return;
         }

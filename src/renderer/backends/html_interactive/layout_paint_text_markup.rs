@@ -1,12 +1,14 @@
 use super::super::constants::FONT_WEIGHT_NORMAL;
+use super::super::layout_paint::paint_text::PaintedText;
 use super::super::svg::escape_xml;
-use super::{CssStyle, HtmlLayoutRenderer, SvgRasterizeOps};
+use super::{CssStyle, HtmlLayoutRenderer, TextOrigin};
+use crate::markdown::svg_rasterize::SvgRasterizeOps;
 
 impl HtmlLayoutRenderer {
     pub(super) fn text_line_markup(
         &mut self,
         line: &str,
-        x: f32,
+        origin: TextOrigin,
         y: f32,
         style: &CssStyle,
         measured_width: f32,
@@ -14,21 +16,32 @@ impl HtmlLayoutRenderer {
     ) -> String {
         let transformed = style.transformed_text(line);
         let feature_dx = font_feature_dx(&transformed, style);
-        let (font_markup, content) = self
+        let PaintedText {
+            x,
+            attributes: font_markup,
+            content,
+        } = self
             .font_markup_cache
-            .font_markup_at(&transformed, style, x);
-        let text_length = text_length_markup(word_spacing, feature_dx.as_deref(), measured_width);
+            .font_markup_at(&transformed, style, origin);
+        let text_length =
+            text_length_markup(style, word_spacing, feature_dx.as_deref(), measured_width);
         let attributes =
             text_markup_attributes(style, feature_dx.as_deref(), text_length, word_spacing);
         format!(r#"<text x="{x}" y="{y}" {font_markup} {attributes}>{content}</text>"#)
     }
 }
 
-fn text_length_markup(word_spacing: Option<f32>, dx: Option<&str>, width: f32) -> String {
-    match word_spacing {
-        Some(_) => String::new(),
-        None => measured_length_markup(dx, width),
+fn text_length_markup(
+    style: &CssStyle,
+    word_spacing: Option<f32>,
+    dx: Option<&str>,
+    width: f32,
+) -> String {
+    // 文字間隔はSVGの送り幅に加算される。間隔込みの幅で字形まで拡大しない。
+    if word_spacing.is_some() || style.letter_spacing != 0.0 || dx.is_some() {
+        return String::new();
     }
+    text_length(width)
 }
 
 fn text_markup_attributes(
@@ -50,10 +63,6 @@ fn text_markup_attributes(
         length,
         word_spacing_markup(spacing)
     )
-}
-
-fn measured_length_markup(feature_dx: Option<&str>, width: f32) -> String {
-    feature_dx.map_or_else(|| text_length(width), |_| String::new())
 }
 
 fn word_spacing_markup(word_spacing: Option<f32>) -> String {

@@ -1,3 +1,4 @@
+pub(super) const CSS_LAYOUT_SUBPIXEL_SCALE: f32 = 64.0;
 pub(super) const DEFAULT_FONT_SIZE: f32 = 16.0;
 pub(super) const DEFAULT_LINE_HEIGHT: f32 = 22.0;
 pub(super) const FONT_WEIGHT_NORMAL: u16 = 400;
@@ -7,7 +8,6 @@ pub(super) const INPUT_HEIGHT: f32 = 21.0;
 pub(super) const MIN_LAYOUT_WIDTH: f32 = 1.0;
 pub(super) const LAYOUT_FLOAT_EPSILON: f32 = 1.0;
 pub(super) const LEFT_MOUSE_BUTTON: u8 = 0;
-pub(super) const BUTTON_TEXT_LEFT_PADDING: f32 = 12.0;
 pub(super) const BUTTON_UA_HORIZONTAL_PADDING: f32 = 6.0;
 pub(super) const BUTTON_UA_BORDER_WIDTH: f32 = 2.0;
 pub(super) const DEFAULT_INPUT_SIZE: usize = 20;

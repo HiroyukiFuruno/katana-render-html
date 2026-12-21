@@ -12,6 +12,10 @@ use crate::renderer::backends::html_document::{
 
 #[path = "layout_media_png.rs"]
 mod png;
+#[path = "layout_media_raster.rs"]
+mod raster;
+use raster::image_box_size;
+pub(super) use raster::inline_image_dimensions;
 
 #[path = "layout_media_svg_size.rs"]
 mod svg_size;
@@ -118,48 +122,6 @@ pub(super) fn resolved_svg_width(
         return None;
     };
     (tag == "svg").then(|| embedded_svg_size(attributes, available_width, style).0)
-}
-
-fn image_box_size(source: &str, available_width: f32, style: &CssStyle) -> (f32, f32) {
-    let natural = png::data_dimensions(source).unwrap_or((
-        available_width,
-        available_width.min(DEFAULT_IMAGE_MAX_HEIGHT),
-    ));
-    let mut width = style
-        .width
-        .map(|width| width.resolve(available_width))
-        .unwrap_or(natural.0);
-    let mut height = style
-        .height
-        .unwrap_or_else(|| natural.1 * width / natural.0);
-    let maximum_width = style
-        .max_width
-        .map(|maximum| maximum.resolve(available_width))
-        .unwrap_or_else(|| {
-            if style.width.is_some() {
-                f32::INFINITY
-            } else {
-                available_width
-            }
-        });
-    scale_image_to_maximum(&mut width, &mut height, maximum_width, f32::INFINITY);
-    if let Some(maximum_height) = style.max_height {
-        scale_image_to_maximum(&mut width, &mut height, f32::INFINITY, maximum_height);
-    }
-    (width.max(MIN_LAYOUT_WIDTH), height.max(MIN_LAYOUT_WIDTH))
-}
-
-fn scale_image_to_maximum(
-    width: &mut f32,
-    height: &mut f32,
-    maximum_width: f32,
-    maximum_height: f32,
-) {
-    let scale = (maximum_width / *width)
-        .min(maximum_height / *height)
-        .min(1.0);
-    *width *= scale;
-    *height *= scale;
 }
 
 fn position_embedded_svg(markup: &str, x: f32, y: f32, width: f32, height: f32) -> String {

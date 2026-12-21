@@ -1,3 +1,5 @@
+#[path = "style_inset_clip.rs"]
+mod inset_clip;
 use super::select_background::CssSelectBackground;
 use super::text_spacing_trim::CssTextSpacingTrim;
 use super::{CssOutline, CssTextFlow};
@@ -68,6 +70,7 @@ pub(in crate::renderer::backends::html_interactive) struct CssBoxShadow {
 
 #[derive(Debug, Clone, Default)]
 pub(in crate::renderer::backends::html_interactive) struct CssStyle {
+    pub(in crate::renderer::backends::html_interactive) inset_clip: Option<inset_clip::InsetClip>,
     pub(in crate::renderer::backends::html_interactive) outline: Option<CssOutline>,
     pub(in crate::renderer::backends::html_interactive) color: String,
     pub(in crate::renderer::backends::html_interactive) background: Option<String>,

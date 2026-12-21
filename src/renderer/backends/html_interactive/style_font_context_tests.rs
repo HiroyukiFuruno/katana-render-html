@@ -1,0 +1,125 @@
+use super::CssStyle;
+
+#[test]
+fn font_family_recomputes_the_inherited_localized_fallback() {
+    let mut inherited = CssStyle::from_element(
+        "div",
+        &[("lang".into(), "ja".into())],
+        &CssStyle::browser_default(),
+    );
+    inherited.set_font_family(" -apple-system, Georgia, Sans-Serif ".into());
+    let mut authored = CssStyle::from_element(
+        "span",
+        &[(
+            "style".into(),
+            "font-family: blinkmacsystemfont, monospace, sans-serif".into(),
+        )],
+        &inherited,
+    );
+    for style in [&inherited, &authored] {
+        let resolved =
+            super::SvgRasterizeOps::resolve_html_font_family(Some(&style.font_family), Some("ja"));
+        assert_eq!(
+            style.used_font_family(),
+            resolved.as_deref().unwrap_or(&style.font_family)
+        );
+    }
+    #[cfg(target_os = "linux")]
+    assert_eq!(
+        authored.used_font_family(),
+        "monospace, Noto Sans JP, Noto Sans CJK JP, sans-serif"
+    );
+    authored.set_font_family("Arial".into());
+    assert_eq!(authored.used_font_family(), "Arial");
+}
+
+#[test]
+fn effective_language_inherits_trims_and_clears_on_an_empty_override() {
+    let root = CssStyle::from_element(
+        "html",
+        &[("lang".into(), " ja-JP ".into())],
+        &CssStyle::browser_default(),
+    );
+    let inherited = CssStyle::from_element("p", &[], &root);
+    let overridden =
+        CssStyle::from_element("span", &[("lang".into(), "zh-Hans".into())], &inherited);
+    let empty = CssStyle::from_element("em", &[("lang".into(), "  ".into())], &overridden);
+
+    assert_eq!(root.effective_font_language(), Some("ja-JP"));
+    assert_eq!(inherited.effective_font_language(), Some("ja-JP"));
+    assert_eq!(overridden.effective_font_language(), Some("zh-Hans"));
+    assert_eq!(empty.effective_font_language(), None);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_font_locale_localizes_inherited_generics_and_preserves_explicit_families() {
+    let root = CssStyle::from_element(
+        "html",
+        &[
+            ("lang".into(), "ja-JP".into()),
+            (
+                "style".into(),
+                "font-family: -apple-system, Georgia, sans-serif".into(),
+            ),
+        ],
+        &CssStyle::browser_default(),
+    );
+    let paragraph = CssStyle::from_element("p", &[], &root);
+    assert_eq!(
+        paragraph.used_font_family(),
+        "Georgia, Noto Sans JP, Noto Sans CJK JP, sans-serif"
+    );
+    let inherited = CssStyle::from_element("span", &[("lang".into(), "en".into())], &paragraph);
+    assert_eq!(
+        inherited.used_font_family(),
+        "-apple-system, Georgia, sans-serif"
+    );
+    let authored = CssStyle::from_element(
+        "span",
+        &[("style".into(), "font-family: Arial".into())],
+        &root,
+    );
+    assert_eq!(authored.used_font_family(), "Arial");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn default_generic_and_named_fonts_survive_language_changes() {
+    let ja = CssStyle::from_element(
+        "html",
+        &[("lang".into(), "ja-JP".into())],
+        &CssStyle::browser_default(),
+    );
+    let element = |css: &str| CssStyle::from_element("p", &[("style".into(), css.into())], &ja);
+    let bold = element("font-weight: bold");
+    assert_eq!(
+        bold.used_font_family(),
+        "Hiragino Kaku Gothic ProN, sans-serif"
+    );
+    for serif in [element("font-family: serif"), element("font: 16px serif")] {
+        assert_eq!(serif.used_font_family(), "Hiragino Mincho ProN, serif");
+        let english = CssStyle::from_element("em", &[("lang".into(), "en".into())], &serif);
+        assert_eq!(english.used_font_family(), "serif");
+        let back = CssStyle::from_element("span", &[("lang".into(), "ja".into())], &english);
+        assert_eq!(back.used_font_family(), serif.used_font_family());
+    }
+    let code = CssStyle::from_element("code", &[], &ja);
+    assert_eq!(code.used_font_family(), "Osaka-Mono, monospace");
+    assert_eq!(element("font-family: Times").used_font_family(), "Times");
+}
+
+#[test]
+fn document_root_localizes_once_and_preserves_explicit_child_fonts() {
+    let root = CssStyle::document_root(620.0, 900.0);
+    let expected = super::SvgRasterizeOps::resolve_html_font_family(None, None);
+    assert_eq!(
+        root.used_font_family(),
+        expected.as_deref().unwrap_or("serif")
+    );
+    let child = CssStyle::from_element("p", &[], &root);
+    assert_eq!(child.used_font_family(), root.used_font_family());
+    let explicit =
+        CssStyle::from_element("b", &[("style".into(), "font-family:Arial".into())], &child);
+    assert_eq!(explicit.used_font_family(), "Arial");
+}

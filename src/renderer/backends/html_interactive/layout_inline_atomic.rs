@@ -1,7 +1,7 @@
 use super::super::super::html_document::HtmlDocumentNode;
 use super::super::constants::{INPUT_HEIGHT, LAYOUT_FLOAT_EPSILON};
 use super::super::layout::HtmlLayoutRenderer;
-use super::super::style::CssStyle;
+use super::super::style::{CssPosition, CssStyle};
 use super::super::types::{DetailsContext, LayoutContext};
 use super::render::whitespace::advance_pending_inline_space;
 use super::state::InlineFlowState;
@@ -16,10 +16,32 @@ impl HtmlLayoutRenderer {
         details: DetailsContext,
         inline: &mut InlineFlowState,
     ) {
+        let input = input_style(node, inherited);
+        // 絶対配置の入力欄は静的位置だけを参照し、通常の行の幅・高さを消費しない。
+        if input.as_ref().is_some_and(|style| {
+            matches!(style.position, CssPosition::Absolute | CssPosition::Fixed)
+        }) {
+            self.render_node(
+                node,
+                inline.cursor_x,
+                inline.y,
+                containing_inline_size,
+                inherited,
+                details,
+            );
+            return;
+        }
         advance_pending_inline_space(inline, inherited);
         prepare_atomic_line(inline, inline_width);
         let element_box_start = self.element_boxes.len();
-        let atomic_y = atomic_line_y(node, inherited, inline);
+        let atomic_y = atomic_line_y(node, inherited, inline, input.as_ref());
+        // 画像の描画側は元の包含幅から割合指定を解決する。確定した画像幅を再度掛けない。
+        let layout_width = if matches!(node, HtmlDocumentNode::Element { tag, .. } if tag == "img")
+        {
+            containing_inline_size
+        } else {
+            inline_width
+        };
         inline.bottom = inline
             .bottom
             .max(self.render_node_with_percentage_padding_inline_size(
@@ -27,7 +49,7 @@ impl HtmlLayoutRenderer {
                 LayoutContext::new(
                     inline.cursor_x + inline.mixed_line_offset(0),
                     atomic_y,
-                    inline_width,
+                    layout_width,
                     inherited,
                     details,
                 ),
@@ -65,11 +87,16 @@ fn prepare_atomic_line(inline: &mut InlineFlowState, width: f32) {
     }
 }
 
-fn atomic_line_y(node: &HtmlDocumentNode, inherited: &CssStyle, inline: &InlineFlowState) -> f32 {
-    if let Some(height) = replaced_control_height(node, inherited) {
+fn atomic_line_y(
+    node: &HtmlDocumentNode,
+    inherited: &CssStyle,
+    inline: &InlineFlowState,
+    input: Option<&CssStyle>,
+) -> f32 {
+    if let Some(height) = input.map(replaced_control_height) {
         return inline.y + (inherited.line_height - height).max(0.0);
     }
-    super::atomic_metrics::inline_flex_metrics(node, inherited, inline.width).map_or(
+    super::atomic_metrics::inline_box_metrics(node, inherited, inline.width).map_or(
         inline.y,
         |metrics| {
             let baseline = inline
@@ -81,7 +108,7 @@ fn atomic_line_y(node: &HtmlDocumentNode, inherited: &CssStyle, inline: &InlineF
     )
 }
 
-fn replaced_control_height(node: &HtmlDocumentNode, inherited: &CssStyle) -> Option<f32> {
+fn input_style(node: &HtmlDocumentNode, inherited: &CssStyle) -> Option<CssStyle> {
     let HtmlDocumentNode::Element {
         tag, attributes, ..
     } = node
@@ -91,14 +118,15 @@ fn replaced_control_height(node: &HtmlDocumentNode, inherited: &CssStyle) -> Opt
     if tag != "input" {
         return None;
     }
-    let style = CssStyle::from_element(tag, attributes, inherited);
-    Some(
-        style
-            .height
-            .map(|height| style.outer_height(height))
-            .unwrap_or(INPUT_HEIGHT)
-            .max(style.minimum_outer_height()),
-    )
+    Some(CssStyle::from_element(tag, attributes, inherited))
+}
+
+fn replaced_control_height(style: &CssStyle) -> f32 {
+    style
+        .height
+        .map(|height| style.outer_height(height))
+        .unwrap_or(INPUT_HEIGHT)
+        .max(style.minimum_outer_height())
 }
 
 #[cfg(test)]
@@ -114,7 +142,9 @@ mod tests {
             children: Vec::new(),
         };
         assert_eq!(
-            replaced_control_height(&node, &CssStyle::browser_default()),
+            super::input_style(&node, &CssStyle::browser_default())
+                .as_ref()
+                .map(replaced_control_height),
             Some(21.0)
         );
     }

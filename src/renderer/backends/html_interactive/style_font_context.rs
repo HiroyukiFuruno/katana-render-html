@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 #[derive(Clone, Debug, Default)]
 pub(in crate::renderer::backends::html_interactive) struct FontContext {
-    sans_serif: Option<&'static str>,
+    family_specified: bool,
     localized_family: Option<Arc<str>>,
     language: Option<Arc<str>>,
 }
@@ -36,14 +36,33 @@ impl CssStyle {
         }
     }
 
-    pub(super) fn resolve_font_context(&mut self, language: Option<&str>, inherited: &Self) {
-        if let Some(language) = language.map(str::trim) {
-            self.font_context.language = (!language.is_empty()).then(|| Arc::from(language));
-            self.font_context.sans_serif = SvgRasterizeOps::localized_html_sans_serif(language);
+    pub(in super::super) fn line_metrics(&self, text: &str) -> Option<(f32, f32)> {
+        SvgRasterizeOps::html_line_metrics_for_style(text, self.raster_font_style())
+    }
+
+    pub(in super::super) fn line_baseline(&self, text: &str) -> Option<f32> {
+        // normal は実際に描画する文字列、指定行高は CSS の基準書体で決まる。
+        if self.normal_line_height {
+            return self.line_metrics(text).map(|(above, _)| above);
         }
-        let previous = inherited.font_context.sans_serif;
-        let current = self.font_context.sans_serif;
-        if current != previous || (current.is_some() && self.font_family != inherited.font_family) {
+        SvgRasterizeOps::html_text_baseline_for_text(
+            text,
+            self.used_font_family(),
+            self.font_size,
+            self.font_weight,
+            self.italic,
+            self.line_height,
+            false,
+        )
+    }
+
+    pub(super) fn resolve_font_context(&mut self, language: Option<&str>) {
+        let Some(language) = language.map(str::trim) else {
+            return;
+        };
+        let lang = (!language.is_empty()).then_some(language);
+        if self.effective_font_language() != lang {
+            self.font_context.language = lang.map(Arc::from);
             self.localize_font_family();
         }
     }
@@ -53,93 +72,21 @@ impl CssStyle {
         family: String,
     ) {
         self.font_family = family;
+        self.font_context.family_specified = true;
         self.localize_font_family();
     }
 
-    fn localize_font_family(&mut self) {
-        self.font_context.localized_family = self
+    pub(super) fn localize_font_family(&mut self) {
+        let family = self
             .font_context
-            .sans_serif
-            .and_then(|sans_serif| {
-                SvgRasterizeOps::localized_html_font_family(&self.font_family, sans_serif)
-            })
-            .map(Arc::from);
+            .family_specified
+            .then_some(self.font_family.as_str());
+        self.font_context.localized_family =
+            SvgRasterizeOps::resolve_html_font_family(family, self.effective_font_language())
+                .map(Arc::from);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::CssStyle;
-
-    #[test]
-    fn font_family_recomputes_the_inherited_localized_fallback() {
-        let mut inherited = CssStyle::browser_default();
-        inherited.font_context.sans_serif = Some("Test Sans, sans-serif");
-        inherited.set_font_family(" -apple-system, Georgia, Sans-Serif ".into());
-        assert_eq!(
-            inherited.used_font_family(),
-            "Georgia, Test Sans, sans-serif"
-        );
-
-        let mut authored = inherited.clone();
-        authored.font_family = "blinkmacsystemfont, monospace, sans-serif".into();
-        authored.resolve_font_context(None, &inherited);
-        assert_eq!(
-            authored.used_font_family(),
-            "monospace, Test Sans, sans-serif"
-        );
-
-        authored.set_font_family("Arial".into());
-        assert_eq!(authored.used_font_family(), "Arial");
-    }
-
-    #[test]
-    fn effective_language_inherits_trims_and_clears_on_an_empty_override() {
-        let root = CssStyle::from_element(
-            "html",
-            &[("lang".into(), " ja-JP ".into())],
-            &CssStyle::browser_default(),
-        );
-        let inherited = CssStyle::from_element("p", &[], &root);
-        let overridden =
-            CssStyle::from_element("span", &[("lang".into(), "zh-Hans".into())], &inherited);
-        let empty = CssStyle::from_element("em", &[("lang".into(), "  ".into())], &overridden);
-
-        assert_eq!(root.effective_font_language(), Some("ja-JP"));
-        assert_eq!(inherited.effective_font_language(), Some("ja-JP"));
-        assert_eq!(overridden.effective_font_language(), Some("zh-Hans"));
-        assert_eq!(empty.effective_font_language(), None);
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn linux_font_locale_localizes_inherited_generics_and_preserves_explicit_families() {
-        let root = CssStyle::from_element(
-            "html",
-            &[
-                ("lang".into(), "ja-JP".into()),
-                (
-                    "style".into(),
-                    "font-family: -apple-system, Georgia, sans-serif".into(),
-                ),
-            ],
-            &CssStyle::browser_default(),
-        );
-        let paragraph = CssStyle::from_element("p", &[], &root);
-        assert_eq!(
-            paragraph.used_font_family(),
-            "Georgia, Noto Sans JP, Noto Sans CJK JP, sans-serif"
-        );
-        let inherited = CssStyle::from_element("span", &[("lang".into(), "en".into())], &paragraph);
-        assert_eq!(
-            inherited.used_font_family(),
-            "-apple-system, Georgia, sans-serif"
-        );
-        let authored = CssStyle::from_element(
-            "span",
-            &[("style".into(), "font-family: Arial".into())],
-            &root,
-        );
-        assert_eq!(authored.used_font_family(), "Arial");
-    }
-}
+#[path = "style_font_context_tests.rs"]
+mod tests;

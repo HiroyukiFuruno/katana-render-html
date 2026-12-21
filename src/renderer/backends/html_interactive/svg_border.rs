@@ -3,6 +3,8 @@ use super::escape_xml;
 
 #[path = "svg_border_edges.rs"]
 mod edges;
+#[path = "svg_border_pattern.rs"]
+mod pattern;
 #[path = "svg_border_rounded.rs"]
 mod rounded;
 #[path = "svg_border_uniform.rs"]
@@ -49,44 +51,23 @@ fn append_border_edges(
         return;
     }
     for edge in edges::border_edges(x, y, width, height, style) {
-        append_border_edge(
-            svg,
-            edge.start,
-            edge.end,
-            edge.color,
-            edge.width,
-            edge.dasharray,
-            edge.dotted,
-        );
+        append_border_edge(svg, edge);
     }
 }
 
-fn edge_dash_attribute(dasharray: Option<String>, dotted: bool) -> String {
-    dasharray.map_or_else(String::new, |value| {
-        format!(
-            r#" stroke-dasharray="{value}"{}"#,
-            if dotted {
-                r#" stroke-linecap="round""#
-            } else {
-                ""
-            }
-        )
-    })
-}
-
-fn append_border_edge(
-    svg: &mut String,
-    start: (f32, f32),
-    end: (f32, f32),
-    color: Option<&str>,
-    width: f32,
-    dasharray: Option<String>,
-    dotted: bool,
-) {
+fn append_border_edge(svg: &mut String, edge: edges::BorderEdge<'_>) {
+    let edges::BorderEdge {
+        start,
+        end,
+        color,
+        width,
+        pattern,
+    } = edge;
     let Some(color) = color.filter(|_| width > 0.0) else {
         return;
     };
-    let dash = edge_dash_attribute(dasharray, dotted);
+    let length = (end.0 - start.0).abs() + (end.1 - start.1).abs();
+    let dash = pattern::StrokePath::Edge(length).attribute(pattern, width);
     svg.push_str(&format!(
         r#"<line x1="{}" y1="{}" x2="{}" y2="{}" stroke="{}" stroke-width="{width}"{dash}/>"#,
         start.0,
@@ -170,7 +151,7 @@ mod tests {
 
         assert_eq!(svg.matches("<rect").count(), 1);
         assert!(!svg.contains("<path"));
-        assert!(svg.contains("stroke-dasharray=\"6 6\""));
+        assert!(svg.contains("stroke-dasharray=\"6 3.935"));
         assert!(svg.contains("rx=\"11\""));
     }
 
@@ -185,7 +166,7 @@ mod tests {
 
         append_border(&mut svg, 0.0, 0.0, 120.0, 48.0, &style);
 
-        assert!(svg.contains("stroke-dasharray=\"6 6\""));
+        assert!(svg.contains("stroke-dasharray=\"6 4.3636"));
         assert!(svg.contains("stroke-dasharray=\"2 2\""));
         assert!(svg.contains("stroke-linecap=\"round\""));
     }

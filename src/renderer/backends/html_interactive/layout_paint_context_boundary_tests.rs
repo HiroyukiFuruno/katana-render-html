@@ -150,3 +150,32 @@ pub(super) fn renderer() -> HtmlLayoutRenderer {
         None,
     )
 }
+
+#[test]
+fn inset_clips_background_and_fixed_children_without_resizing_owner() -> TestResult {
+    let fixed = element(
+        4,
+        "position:fixed;left:0;top:50px;width:80px;height:50px;background:blue;z-index:1",
+        vec![],
+    );
+    let clip = element(
+        2,
+        "width:100px;height:100px;background:red;clip-path:inset(10% 0 20px round 8px)",
+        vec![fixed],
+    );
+    let root = element(1, "position:relative;width:100px;height:100px", vec![clip]);
+    let (layout, pixels) = render_pixels(root)?;
+    assert_clip_owner(&layout, 2, 2, true)?;
+    assert_clip_owner(&layout, 4, 2, true)?;
+    let owner = layout
+        .element_boxes
+        .iter()
+        .find(|b| b.node_id == 2)
+        .ok_or("missing owner")?;
+    assert_eq!((owner.width, owner.height), (100.0, 100.0));
+    assert_eq!(pixel(&pixels, 20, 5)?, [255; 4]);
+    assert_eq!(pixel(&pixels, 20, 25)?, [255, 0, 0, 255]);
+    assert_eq!(pixel(&pixels, 20, 70)?, [0, 0, 255, 255]);
+    assert_eq!(pixel(&pixels, 20, 90)?, [255; 4]);
+    Ok(())
+}

@@ -1,5 +1,6 @@
+use super::super::style::CssWritingMode;
+use super::TextOrigin;
 use super::{CssStyle, HtmlLayoutRenderer, text_baseline_offset, text_width};
-use crate::markdown::svg_rasterize::SvgRasterizeOps;
 
 #[cfg(test)]
 #[path = "layout_paint_vertical_tests.rs"]
@@ -23,7 +24,13 @@ impl HtmlLayoutRenderer {
         let center_x = center_x - self.scroll_x;
         let top_y = top_y - self.scroll_y;
         let (x, y) = vertical_text_origin(text, center_x, top_y, width, style, sideways);
-        let markup = self.text_line_markup(text, x, y, style, width, None);
+        // 縦の列に入った横組みの子要素は、横組みの基準線を保持する。
+        let origin = if sideways || style.text_flow.writing_mode == CssWritingMode::HorizontalTb {
+            TextOrigin::Inline(x)
+        } else {
+            TextOrigin::Upright(x)
+        };
+        let markup = self.text_line_markup(text, origin, y, style, width, None);
         let markup = self.generated_html_text_provenance.record(markup);
         if sideways {
             self.svg.push_str(&format!(
@@ -59,12 +66,7 @@ fn upright_baseline(size: f32, metrics: Option<(f32, f32)>) -> f32 {
 }
 
 fn vertical_font_metrics(text: &str, style: &CssStyle) -> Option<(f32, f32)> {
-    SvgRasterizeOps::html_line_metrics(
-        text,
-        style.used_font_family(),
-        style.font_size,
-        style.font_weight,
-        style.italic,
-    )
-    .map(|(ascent, descent)| (ascent.round(), descent.round()))
+    style
+        .line_metrics(text)
+        .map(|(ascent, descent)| (ascent.round(), descent.round()))
 }

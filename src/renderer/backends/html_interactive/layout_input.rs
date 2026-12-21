@@ -27,6 +27,15 @@ fn input_geometry(
     geometry::input_geometry(x, y, width, &[], style)
 }
 
+pub(super) fn text_input_width(
+    attributes: &[(String, String)],
+    style: &super::style::CssStyle,
+    available: f32,
+) -> f32 {
+    let control = super::control_style::ua_control_style(style);
+    geometry::input_geometry(0.0, 0.0, available, attributes, &control).width
+}
+
 pub(super) fn is_checkbox(attributes: &[(String, String)]) -> bool {
     geometry::is_checkbox(attributes)
 }

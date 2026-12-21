@@ -156,7 +156,7 @@ fn input_author_frame_source(
     tag: &str,
     selected: &[super::super::html_css_cascade::SelectedDeclaration],
 ) -> Option<String> {
-    if !tag.eq_ignore_ascii_case("input") {
+    if !tag.eq_ignore_ascii_case("input") && !tag.eq_ignore_ascii_case("button") {
         return None;
     }
     if !selected

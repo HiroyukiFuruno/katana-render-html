@@ -11,6 +11,36 @@ const TOP_Y: f32 = 20.0;
 const SCROLL_X: f32 = 2.0;
 const SCROLL_Y: f32 = 5.0;
 
+#[cfg(target_os = "macos")]
+#[test]
+fn upright_japanese_system_ui_uses_the_same_origin_as_the_selected_body_face() {
+    use crate::markdown::svg_rasterize::{HtmlFontFrameCache, SvgRasterizeOps};
+
+    HtmlFontFrameCache::default().with_frame(|| {
+        SvgRasterizeOps::with_html_font_render_scope(|| {
+            let origin = |family: &str| {
+                let style = CssStyle::from_element(
+                    "p",
+                    &[
+                        ("lang".into(), "ja".into()),
+                        (
+                            "style".into(),
+                            format!("writing-mode:vertical-rl;font-family:{family};font-size:16px"),
+                        ),
+                    ],
+                    &CssStyle::browser_default(),
+                );
+                let width = text_width("縦", &style);
+                super::vertical_text_origin("縦", CENTER_X, TOP_Y, width, &style, false)
+            };
+            let actual = origin("system-ui, sans-serif");
+            let expected = origin("system-ui, Hiragino Kaku Gothic ProN, sans-serif");
+            assert_eq!(actual, expected);
+            assert_eq!(actual.0, CENTER_X - 8.0);
+        });
+    });
+}
+
 #[test]
 fn upright_text_is_centered_and_scroll_adjusted() {
     let mut renderer = renderer();
