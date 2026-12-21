@@ -108,6 +108,9 @@ mod tests {
         let style = CssStyle::browser_default();
         let node = HtmlDocumentNode::Text("text".to_owned());
         let mut lines = [];
+        let mut pending = Some(3.0);
+        super::advance_space(&mut lines, &mut pending);
+        assert_eq!(pending, Some(3.0));
         append_text("text", &style, &mut lines);
         append_element(&node, &style, &mut lines);
         assert!(lines.is_empty());
@@ -127,5 +130,35 @@ mod tests {
         let text_width = min_content_width(&[HtmlDocumentNode::Text("nested".to_owned())], &style);
 
         assert!(width >= text_width);
+    }
+
+    #[test]
+    fn display_none_child_is_ignored_while_adjacent_space_is_consumed() {
+        let mut style = CssStyle::browser_default();
+        style.white_space = CssWhiteSpace::NoWrap;
+        let hidden = HtmlDocumentNode::Element {
+            node_id: 5,
+            tag: "span".to_owned(),
+            attributes: vec![("style".to_owned(), "display:none".to_owned())],
+            children: vec![HtmlDocumentNode::Text("hidden".to_owned())],
+        };
+        let width = min_content_width(
+            &[
+                HtmlDocumentNode::Text("visible ".to_owned()),
+                hidden,
+                HtmlDocumentNode::Text("text".to_owned()),
+            ],
+            &style,
+        );
+        let without_hidden = min_content_width(
+            &[
+                HtmlDocumentNode::Text("visible ".to_owned()),
+                HtmlDocumentNode::Text("text".to_owned()),
+            ],
+            &style,
+        );
+
+        assert_eq!(width, without_hidden);
+        assert!(width > 0.0);
     }
 }

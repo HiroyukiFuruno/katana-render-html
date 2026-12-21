@@ -88,9 +88,9 @@ mod tests {
             (191.0, 4.0, 16.0, 128.0),
             (316.0, 2.0, 32.0, 192.0),
         ] {
-            let Some((dash, gap)) = StrokePath::Edge(length).pattern(thickness) else {
-                panic!("missing dash for {length}");
-            };
+            let (dash, gap) = StrokePath::Edge(length)
+                .pattern(thickness)
+                .expect("known edge lengths must produce a dash pattern");
             assert!((dash * count - ink).abs() < 0.001);
             assert!((ink + gap * (count - 1.0) - length).abs() < 0.001);
         }
@@ -104,9 +104,9 @@ mod tests {
             height: 46.0,
             radius: (11.0, 11.0),
         };
-        let Some((dash, gap)) = path.pattern(2.0) else {
-            panic!("missing pattern")
-        };
+        let (dash, gap) = path
+            .pattern(2.0)
+            .expect("known rounded path must produce a dash pattern");
         let perimeter = 308.0;
         assert_eq!(dash, 6.0);
         assert!(((dash + gap) * 31.0 - perimeter).abs() < 0.001);

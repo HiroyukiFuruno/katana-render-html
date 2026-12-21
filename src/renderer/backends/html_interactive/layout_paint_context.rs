@@ -99,20 +99,7 @@ impl HtmlLayoutRenderer {
         } else {
             style.z_index.unwrap_or(0)
         };
-        self.defer_paint_fragment(fragment, z_index, node_id);
-        if let Some(clip) = inset {
-            let id = self.define_inset_clip(clip);
-            if let Some(paint) = self.deferred_paint.last_mut() {
-                super::apply_deferred_clip(
-                    paint,
-                    node_id,
-                    id,
-                    self.ownership.paint_contexts.len() + 1,
-                    &self.ownership.element_box_indices,
-                    &self.element_boxes,
-                );
-            }
-        }
+        self.defer_paint_fragment(fragment, z_index, node_id, inset);
     }
 
     fn rotate_context_boxes(&mut self, start: usize, node_id: u64, degrees: f32) -> Option<String> {

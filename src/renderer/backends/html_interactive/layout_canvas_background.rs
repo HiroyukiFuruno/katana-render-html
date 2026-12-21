@@ -127,3 +127,32 @@ impl TileAxis {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CanvasBackground, CssStyle, HtmlLayoutRenderer};
+    use crate::renderer::backends::html_browser::HtmlBrowserViewport;
+    use std::collections::HashMap;
+
+    #[test]
+    fn missing_root_box_skips_gradient_paint_without_mutating_renderer() {
+        let viewport = HtmlBrowserViewport {
+            width: 320,
+            height: 240,
+            device_scale_factor: 1.0,
+        };
+        let mut renderer = HtmlLayoutRenderer::new(viewport, 0.0, &HashMap::new(), None);
+        let before = renderer.svg.clone();
+        let gradient_id = renderer.next_gradient_id;
+        let background = CanvasBackground {
+            root_node_id: 42,
+            owner_node_id: 7,
+            fill: "linear-gradient(red, blue)".to_owned(),
+        };
+
+        background.paint_gradient(&mut renderer, CssStyle::browser_default());
+
+        assert_eq!(renderer.svg, before);
+        assert_eq!(renderer.next_gradient_id, gradient_id);
+    }
+}

@@ -163,5 +163,9 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "layout_inline_image_metrics_tests.rs"]
+mod image_tests;
+
+#[cfg(test)]
 #[path = "layout_inline_flex_alignment_tests.rs"]
 mod alignment_tests;

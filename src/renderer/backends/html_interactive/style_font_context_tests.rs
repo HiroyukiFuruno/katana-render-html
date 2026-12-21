@@ -51,6 +51,21 @@ fn effective_language_inherits_trims_and_clears_on_an_empty_override() {
     assert_eq!(empty.effective_font_language(), None);
 }
 
+#[test]
+fn changing_language_relocalizes_an_existing_authored_family() {
+    let mut style = CssStyle::browser_default();
+    style.set_font_family("sans-serif".into());
+
+    style.resolve_font_context(Some("ja-JP"));
+
+    assert_eq!(style.effective_font_language(), Some("ja-JP"));
+    let family = style.used_font_family().to_owned();
+    assert!(!family.is_empty());
+    style.resolve_font_context(Some(" ja-JP "));
+    assert_eq!(style.effective_font_language(), Some("ja-JP"));
+    assert_eq!(style.used_font_family(), family);
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_font_locale_localizes_inherited_generics_and_preserves_explicit_families() {
