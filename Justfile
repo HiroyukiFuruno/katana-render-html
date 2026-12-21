@@ -86,7 +86,7 @@ html-validation-script-tests:
       ./scripts/html/visual-state-fidelity_test.ts ./scripts/html/dynamic-fidelity_test.ts \
       ./scripts/html/interim-feature-results_test.ts ./scripts/html/stage-score_test.ts \
       ./scripts/html/stage-score-suite_test.ts ./scripts/html/catalog-font-equivalence_test.ts \
-      ./scripts/html/chromium-font-trace_test.ts ./scripts/html/catalog-capture-producer-context_test.ts \
+      ./scripts/html/chromium-font-trace_test.ts ./scripts/html/observer-locale_test.ts ./scripts/html/catalog-capture-producer-context_test.ts \
       ./scripts/html/anonymized-fixture_test.ts ./scripts/html/actual-svg-font-request_test.ts \
       ./scripts/html/compare-toc-evidence_test.ts ./src/renderer/backends/html_runtime/dom_bootstrap_test.js \
       ./scripts/runtime-bundles/parser-body-onload-generation.test.ts
