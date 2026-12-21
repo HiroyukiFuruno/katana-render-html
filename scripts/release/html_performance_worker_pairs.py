@@ -13,12 +13,19 @@ if TYPE_CHECKING:
 
 def _cpu_attempt(bundle: Bundle, row: JsonObject, expected: JsonObject, order: JsonObject,
                  report: JsonObject) -> tuple[int, bool, float, float | None]:
+    import json
+
     from html_performance_host_load import NoObservation, ratio_from_times
     from verify_html_performance_evidence import (
-        _integer, _number, _numeric, _object, _objects, _validate_worker_lifecycle_identity,
-        require, unique_object,
+        _integer,
+        _number,
+        _numeric,
+        _object,
+        _objects,
+        _validate_worker_lifecycle_identity,
+        require,
+        unique_object,
     )
-    import json
 
     reference = _object(row.get("attemptRecord"), "host-load attempt record")
     saved = bundle.json(reference)
@@ -100,26 +107,33 @@ def verify_cpu_worker_pair(
     loads = _objects(order.get("workerLoads"), "host-load accepted loads")
     require(0 < sample_count <= 5 and len(loads) == sample_count and bool(workers),
             "CPU host-load attempts missing")
-    accepted: dict[int, tuple[float, float]] = {}
-    next_attempt = [1] * sample_count
+    accepted: list[dict[str, float]] = []
+    next_attempt = 1
     for worker in workers:
         sample, ok, before, during = _cpu_attempt(bundle, worker, expected, order, report)
         require(sample in range(sample_count), "host-load sample differs")
-        require(sample not in accepted and worker.get("attempt") == next_attempt[sample]
-                and next_attempt[sample] <= 3, "host-load retry order differs")
-        next_attempt[sample] += 1
+        # 採取側は現在のサンプルを採用してから次の番号へ進む。
+        require(sample == len(accepted) and worker.get("attempt") == next_attempt
+                and next_attempt <= 3, "host-load retry order differs")
         if ok:
             if during is None:
                 raise ValueError("accepted host-load observation missing")
-            accepted[sample] = (before, during)
-    require(set(accepted) == set(range(sample_count))
-            and loads == [{"before": accepted[i][0], "after": accepted[i][1]}
-                          for i in range(sample_count)], "host-load accepted observations differ")
+            accepted.append({"before": before, "after": during})
+            next_attempt = 1
+        else:
+            next_attempt += 1
+    require(len(accepted) == sample_count and loads == accepted, "host-load accepted observations differ")
 
 
 def verify_partial_worker_pairs(bundle: Bundle, expected: JsonObject, manifest: JsonObject) -> None:
     """途中再開でも完了済みの各グループに正式laneと同じ試行照合を適用する。"""
-    from verify_html_performance_evidence import _object, _objects, _text, _validate_report, require
+    from verify_html_performance_evidence import (
+        _object,
+        _objects,
+        _text,
+        _validate_report,
+        require,
+    )
 
     pins = _objects(expected.get("reportPins"), "partial host-load report pins")
     orders = _objects(manifest.get("order"), "partial host-load pair order")

@@ -7,10 +7,31 @@ from unittest.mock import patch
 
 import html_performance_worker_pairs as pairs
 import verify_html_performance_evidence as gate
+from html_performance_host_load_test_support import cpu_times
 from html_performance_load_fixtures import LoadFixture
 
 
 class PartialWorkerTest(LoadFixture):
+    def test_incomplete_pair_rejects_worker_attempts_out_of_sample_order(self) -> None:
+        expected = self.bundle.json("expected")
+        report: gate.JsonObject = {"samples": [{"sample": 0}, {"sample": 1}]}
+        first = copy.deepcopy(self.rows[0])
+        first.update({"accepted": False, "reason": "host load exceeded limit", "loadRatioAfter": 0.3})
+        cast(gate.JsonObject, first["hostLoad"])["cpuTimesDuring"] = cpu_times(30.0, 70.0)
+        self._use_retry_attempts(first)
+        attempts = cast(list[gate.JsonObject], self.order[0]["workerAttempts"])
+        order = {**self.order[0], "workerLoads": [{"before": 0.1, "after": 0.2}] * 2}
+        pairs.verify_cpu_worker_pair(
+            self.bundle, expected, {**order, "workerAttempts": attempts[:3]}, report, sample_count=2,
+        )
+        for sequence in (self.rows[1::-1], [attempts[0], attempts[2], attempts[1]]):
+            with self.subTest(first_sample=sequence[0]["sample"]), self.assertRaisesRegex(
+                ValueError, "host-load retry order differs",
+            ):
+                pairs.verify_cpu_worker_pair(
+                    self.bundle, expected, {**order, "workerAttempts": sequence}, report, sample_count=2,
+                )
+
     def test_incomplete_pair_checks_the_saved_prefix_without_admitting_a_full_pair(self) -> None:
         expected = self.bundle.json("expected")
         report: gate.JsonObject = {"samples": [{"sample": 0}, {"sample": 1}]}
