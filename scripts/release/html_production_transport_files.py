@@ -5,6 +5,7 @@ import platform
 import shutil
 import stat
 from collections.abc import Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -55,6 +56,26 @@ def _transport_output_directory(bundle: Path) -> Iterator[None]:
         raise
 
 
+def _copy_verified(item: tuple[Path, Path, str]) -> None:
+    source, destination, checksum = item
+    _clone_transport_file(source, destination, checksum)
+    os.chmod(destination, stat.S_IMODE(source.stat().st_mode))
+
+
+def _finish_large_copies(items: list[tuple[Path, Path, str]]) -> None:
+    if not items:
+        return
+    workers = min(len(items), 4, max(1, (os.process_cpu_count() or 1) // 3))
+    if workers == 1:
+        for item in items:
+            _copy_verified(item)
+        return
+    # 全スレッドを回収してから目録を確定する。失敗時も書き込み中の領域を回収しない。
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for _ in pool.map(_copy_verified, items, buffersize=workers * 2):
+            pass
+
+
 def write_transport_bundle(bundle: Path, head: str, refs: Sequence[FilePin],
                            attempts: list[dict[str, FilePin]], *,
                            source_paths: Mapping[str, Path] | None = None,
@@ -68,6 +89,7 @@ def write_transport_bundle(bundle: Path, head: str, refs: Sequence[FilePin],
     if staging is not None and (bundle.exists() or bundle.is_symlink()):
         raise FileExistsError(bundle)
     darwin = platform.system() == "Darwin"
+    large: list[tuple[Path, Path, str]] = []
     with _transport_output_directory(destination_root):
         for index, ref in enumerate(unique.values()):
             original = (source_paths or {}).get(ref["path"], Path(ref["path"]))
@@ -75,15 +97,20 @@ def write_transport_bundle(bundle: Path, head: str, refs: Sequence[FilePin],
             destination = destination_root / relative
             destination.parent.mkdir(parents=True)
             if darwin:
-                _clone_transport_file(original, destination, ref["sha256"])
+                item = (original, destination, ref["sha256"])
+                if original.lstat().st_size > 1024 * 1024:
+                    large.append(item)
+                else:
+                    _copy_verified(item)
             else:
                 if source_paths is not None and ref["path"] in source_paths:
                     _pinned_file(original, ref["sha256"])
                 shutil.copyfile(original, destination)
-            os.chmod(destination, stat.S_IMODE(original.stat().st_mode))
+                os.chmod(destination, stat.S_IMODE(original.stat().st_mode))
             transport_files.append({"originalPath": ref["path"], "relativePath": relative,
                                     "sha256": ref["sha256"]})
             relative_paths[ref["path"]] = relative
+        _finish_large_copies(large)
         write(destination_root / "bundle.json", transport)
         if staging is not None:
             if bundle.exists() or bundle.is_symlink():
