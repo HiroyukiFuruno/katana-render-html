@@ -12,30 +12,44 @@ fn ink_indices(rgba: &[u8]) -> impl Iterator<Item = usize> + '_ {
         .map(|(index, _)| index)
 }
 
-fn ink_columns(mode: &str, overflow: &str, width: usize) -> TestResult<Vec<usize>> {
+const FRAME_WIDTH: usize = 160;
+const LEFT: usize = 32;
+
+fn ink_pixels(
+    mode: &str,
+    overflow: &str,
+    width: usize,
+    line_height: Option<usize>,
+) -> TestResult<Vec<usize>> {
+    let leading = line_height.map_or_else(String::new, |px| format!(";line-height:{px}px"));
     let html = format!(
         r#"<!doctype html><meta charset="utf-8">
-        <body style="margin:32px"><div style="writing-mode:{mode};height:100px"><p
-        style="margin:0;width:{width}px;overflow:{overflow}">漢字</p></div></body>"#
+        <body style="margin:{LEFT}px"><div style="writing-mode:{mode};height:100px"><p
+        style="margin:0;width:{width}px;overflow:{overflow}{leading}">漢字</p></div></body>"#
     );
     let source = HtmlBrowserSource::new(html, "https://example.test/block-overflow")?;
-    let mut session = HtmlRuntime.open(source, HtmlBrowserViewport::new(160, 180, 1.0)?)?;
+    let mut session = HtmlRuntime.open(
+        source,
+        HtmlBrowserViewport::new(FRAME_WIDTH.try_into()?, 180, 1.0)?,
+    )?;
     let frame = session.latest_frame().ok_or("missing first frame")?;
-    let columns = ink_indices(&frame.pixels)
-        .map(|index| index % 160)
-        .collect();
+    let pixels = ink_indices(&frame.pixels).collect();
     session.close()?;
-    Ok(columns)
+    Ok(pixels)
+}
+
+fn inside_child(pixel: usize, width: usize) -> bool {
+    (LEFT..LEFT + width).contains(&(pixel % FRAME_WIDTH))
 }
 
 #[test]
 fn child_clips_only_its_own_overflow_in_each_writing_mode() -> TestResult {
     for mode in ["vertical-rl", "vertical-lr", "horizontal-tb"] {
-        let visible = ink_columns(mode, "visible", 10)?;
-        let clipped = ink_columns(mode, "hidden", 10)?;
+        let visible = ink_pixels(mode, "visible", 10, None)?;
+        let clipped = ink_pixels(mode, "hidden", 10, None)?;
         assert!(!clipped.is_empty(), "{mode} lost the entire text");
-        assert!(clipped.iter().all(|x| (32..42).contains(x)), "{mode}");
-        assert!(visible.iter().any(|x| !(32..42).contains(x)), "{mode}");
+        assert!(clipped.iter().all(|&i| inside_child(i, 10)), "{mode}");
+        assert!(visible.iter().any(|&i| !inside_child(i, 10)), "{mode}");
         assert!(clipped.len() < visible.len(), "{mode}");
     }
     Ok(())
@@ -44,14 +58,27 @@ fn child_clips_only_its_own_overflow_in_each_writing_mode() -> TestResult {
 #[test]
 fn wide_vertical_child_keeps_visible_glyphs_when_clipping_is_enabled() -> TestResult {
     for mode in ["vertical-rl", "vertical-lr"] {
-        let visible = ink_columns(mode, "visible", 48)?;
-        let clipped = ink_columns(mode, "hidden", 48)?;
-        assert!(!visible.is_empty(), "{mode}");
-        assert_eq!(clipped, visible, "{mode}");
-        if mode == "vertical-rl" {
-            assert!(visible.iter().all(|x| *x >= 56));
-        } else {
-            assert!(visible.iter().all(|x| *x < 56));
+        for line_height in [None, Some(24)] {
+            let visible = ink_pixels(mode, "visible", 48, line_height)?;
+            let clipped = ink_pixels(mode, "hidden", 48, line_height)?;
+            assert!(!clipped.is_empty(), "{mode} lost the entire text");
+            let midpoint = LEFT + 24;
+            if mode == "vertical-rl" {
+                assert!(visible.iter().all(|i| i % FRAME_WIDTH >= midpoint));
+            } else {
+                assert!(visible.iter().all(|i| i % FRAME_WIDTH < midpoint));
+            }
+            // 通常の行高では書体によって字形が枠をまたぐ。枠内の全画素を縦横とも照合する。
+            if line_height.is_none() {
+                let inside: Vec<_> = visible
+                    .into_iter()
+                    .filter(|&i| inside_child(i, 48))
+                    .collect();
+                assert_eq!(clipped, inside, "{mode}");
+            } else {
+                assert!(visible.iter().all(|&i| inside_child(i, 48)), "{mode}");
+                assert_eq!(clipped, visible, "{mode}");
+            }
         }
     }
     Ok(())
