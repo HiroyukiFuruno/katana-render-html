@@ -1,14 +1,15 @@
 """固定基準と一致しない操作で高コストの計測処理を開始しない。"""
 from __future__ import annotations
 
+import subprocess
 import unittest
 from contextlib import nullcontext
-from subprocess import CompletedProcess
 from unittest.mock import patch
 
 import html_performance_frozen_projection as fixed
 import produce_html_performance_evidence as producer
 import run_html_performance as runner
+import verify_html_performance_evidence as gate
 
 
 class FixedOperationPreflightTest(unittest.TestCase):
@@ -21,10 +22,10 @@ class FixedOperationPreflightTest(unittest.TestCase):
         self.args = ["--repo", str(runner.ROOT), "--catalog-plan", "captures.json", "--fixed-reference"]
         self.enterContext(patch.object(runner, "installed_identity", return_value="identity"))
         self.run = self.enterContext(patch.object(
-            runner.subprocess, "run", return_value=CompletedProcess([], 0)))
+            subprocess, "run", return_value=subprocess.CompletedProcess([], 0)))
         self.locks = self.enterContext(patch.object(
             producer, "candidate_build_locks", return_value=nullcontext()))
-        self.enterContext(patch.object(producer.gate, "git", return_value="a" * 40))
+        self.enterContext(patch.object(gate, "git", return_value="a" * 40))
         self.read = self.enterContext(patch.object(
             producer, "load_catalog_conditions", return_value=(self.entries, {}, {}, {})))
         self.enterContext(patch.object(fixed, "load_committed_reference", return_value=self.rows))
