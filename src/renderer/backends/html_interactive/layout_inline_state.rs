@@ -96,7 +96,11 @@ impl InlineFlowState {
     }
 
     pub(super) fn root_line_height(&self) -> Option<f32> {
-        self.line_plan.as_ref().map(|p| p.root_style.line_height)
+        self.root_style().map(|style| style.line_height)
+    }
+
+    pub(super) fn root_style(&self) -> Option<&super::super::style::CssStyle> {
+        self.line_plan.as_ref().map(|plan| &plan.root_style)
     }
 
     pub(super) fn line_advance(&self, count: usize, style: &super::super::style::CssStyle) -> f32 {

@@ -98,6 +98,7 @@ pub(in crate::renderer::backends::html_interactive) struct CssStyle {
     pub(in crate::renderer::backends::html_interactive) overflow: CssOverflow,
     pub(in crate::renderer::backends::html_interactive) overflow_x: CssOverflowAxis,
     pub(in crate::renderer::backends::html_interactive) overflow_y: CssOverflowAxis,
+    pub(in crate::renderer::backends::html_interactive) text_overflow_ellipsis: bool,
     pub(in crate::renderer::backends::html_interactive) font_size: f32,
     pub(in crate::renderer::backends::html_interactive) line_height: f32,
     pub(in crate::renderer::backends::html_interactive) line_height_factor: Option<f32>,

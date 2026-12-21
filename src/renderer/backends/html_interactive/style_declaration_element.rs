@@ -92,6 +92,12 @@ impl CssStyle {
         declaration: &crate::renderer::backends::html_css_rule::CssDeclaration,
         inherited: &CssStyle,
     ) -> bool {
+        if declaration.name.eq_ignore_ascii_case("text-overflow")
+            && declaration.value.trim().eq_ignore_ascii_case("inherit")
+        {
+            self.text_overflow_ellipsis = inherited.text_overflow_ellipsis;
+            return true;
+        }
         if self.apply_inherited_text_flow(
             &declaration.name,
             &declaration.value,
