@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import html_performance_memory_evidence as memory_evidence
+import html_verify_policy_gate
 import verify_html_performance_evidence as canonical_gate
 from html_verification_context import JsonObject, gate
 
@@ -41,7 +42,7 @@ class ReleaseExceptionTest(unittest.TestCase):
                         return_value={"retentionAllowed": True, "phases": {}}) as projection,
                   patch("html_performance_release_exception.allows_issue_126_initial_rss",
                         return_value=True) as allowed):
-                self.assertTrue(gate._issue_126_initial_rss_exception(
+                self.assertTrue(html_verify_policy_gate._issue_126_initial_rss_exception(
                     bundle, repository, expected, [bundle_path / "report.json"], canonical,
                     [1.0], "html-memory-v7",
                 ))
@@ -52,7 +53,7 @@ class ReleaseExceptionTest(unittest.TestCase):
                              gate.sha256(bundle_path / "bundle.json"))
             self.assertIs(allowed.call_args.kwargs["canonical_policy"], canonical)
             with patch("html_performance_release_exception.allows_issue_126_initial_rss") as rejected:
-                self.assertFalse(gate._issue_126_initial_rss_exception(
+                self.assertFalse(html_verify_policy_gate._issue_126_initial_rss_exception(
                     bundle, repository, expected, [], canonical, [], "html-memory-v6",
                 ))
             rejected.assert_not_called()
@@ -70,7 +71,7 @@ class ReleaseExceptionTest(unittest.TestCase):
             sink: list[JsonObject] = []
             with (patch.object(memory_evidence, "evaluate_paired", return_value=canonical),
                   patch("html_performance_retention_evidence.read_retained_rss", return_value=[1.0]),
-                  patch.object(gate, "_issue_126_initial_rss_exception", return_value=True)):
+                  patch("html_verify_memory._issue_126_initial_rss_exception", return_value=True)):
                 self.assertTrue(gate._require_v2_memory_policy(
                     bundle, expected, {"memoryPolicy": canonical}, [bundle_path / "report.json"],
                     non_comparable=False, root=repository, policy_version="html-memory-v7",
@@ -82,7 +83,7 @@ class ReleaseExceptionTest(unittest.TestCase):
             self.assertEqual(sink[0]["phase"], "cold_open")
             with (patch.object(memory_evidence, "evaluate_paired", return_value=canonical),
                   patch("html_performance_retention_evidence.read_retained_rss", return_value=[1.0]),
-                  patch.object(gate, "_issue_126_initial_rss_exception", return_value=False),
+                  patch("html_verify_memory._issue_126_initial_rss_exception", return_value=False),
                   self.assertRaisesRegex(ValueError, "paired time/memory regression")):
                 gate._require_v2_memory_policy(
                     bundle, expected, {"memoryPolicy": canonical}, [], non_comparable=False,

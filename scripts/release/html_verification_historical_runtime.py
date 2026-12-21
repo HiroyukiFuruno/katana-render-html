@@ -6,7 +6,6 @@ from unittest.mock import patch
 
 import html_performance_reference as reference_domain
 import html_performance_remote_evidence as remote_evidence
-import verify_html_performance_evidence as canonical_gate
 from html_verification_context import JsonObject, gate
 from html_verification_measurements import MeasurementFixture
 from html_verification_objects import json_object
@@ -79,7 +78,7 @@ class HistoricalRuntimeTest(MeasurementFixture):
         with patch.object(remote_evidence, "LOCK_SHA", gate.sha256(current_lock)), \
              patch.object(remote_evidence, "_historical_reference_source", return_value=records), \
              patch.object(remote_evidence, "current_source", return_value=records), \
-             patch.object(canonical_gate, "git", return_value=old.decode()):
+             patch("html_verify_build_environment.git", return_value=old.decode()):
             with self.assertRaisesRegex(ValueError, "remote tool launcher"):
                 remote_evidence.validate_remote_candidate_build(bundle, self.root, ref, self.head, historical=selection)
             with self.assertRaisesRegex(ValueError, "remote candidate lock differs"):
@@ -120,7 +119,7 @@ class HistoricalRuntimeTest(MeasurementFixture):
             patch.object(remote_evidence, "current_source", return_value=records),
             patch.object(remote_evidence.html_performance_owner_lock, "admit_owner_harness_lock",
                          return_value=(controller_current, controller_sha)) as admit,
-            patch.object(canonical_gate, "git", return_value=historical.decode()),
+            patch("html_verify_build_environment.git", return_value=historical.decode()),
         ):
             with self.assertRaisesRegex(ValueError, "remote tool launcher"):
                 remote_evidence.validate_remote_candidate_build(

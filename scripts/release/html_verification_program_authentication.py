@@ -22,8 +22,8 @@ class ProgramAuthenticationTest(CheckoutFixture):
             def query(_root: Path, _args: Sequence[str], _input: bytes | None, _text: bool) -> str | bytes:
                 raise AssertionError("mock authentication must own Git reads")
             with self.subTest(modes=modes), \
-                 patch.object(gate, "_v3_live_programs", return_value=records), \
-                 patch.object(gate, "_v3_authenticate_programs", side_effect=authenticate) as validator:
+                 patch("html_verify_program_cache._v3_live_programs", return_value=records), \
+                 patch("html_verify_program_cache._v3_authenticate_programs", side_effect=authenticate) as validator:
                 for mode in modes:
                     if mode is None:
                         with self.assertRaisesRegex(ValueError, "legacy program differs"):
@@ -49,8 +49,8 @@ class ProgramAuthenticationTest(CheckoutFixture):
             def query(_root: Path, _args: Sequence[str], _input: bytes | None, _text: bool) -> str | bytes:
                 raise AssertionError("mock authentication must own Git reads")
             with self.subTest(modes=modes), \
-                 patch.object(gate, "_v3_live_programs", return_value=records), \
-                 patch.object(gate, "_v3_authenticate_programs", side_effect=authenticate) as validator:
+                 patch("html_verify_program_cache._v3_live_programs", return_value=records), \
+                 patch("html_verify_program_cache._v3_authenticate_programs", side_effect=authenticate) as validator:
                 for mode in modes:
                     if mode == "html-memory-v3":
                         with self.assertRaisesRegex(ValueError, "v3 endpoint differs"):

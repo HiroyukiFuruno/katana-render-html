@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import html_performance_owner_lock
 import html_performance_remote_evidence as remote_evidence
 from html_verification_context import JsonObject, gate
 from html_verification_measurements import MeasurementFixture
@@ -38,11 +39,11 @@ class ReuseIdentityTest(MeasurementFixture):
         def add_replace(_result: object) -> None:
             subprocess.run(["git", "-C", str(self.root), "replace", self.head, current_head], check=True)
 
-        with (patch.object(gate, "_verified_reuse_context", return_value=context) as source_context,
-              patch.object(gate, "_verify", return_value={}) as inner_verify,
-              patch.object(gate, "_require_formal_release_result", side_effect=add_replace),
-              patch.object(gate, "validate_expected_builds", return_value={"candidate": build}),
-              patch.object(gate, "_validate_build_proof", return_value=build) as build_verify):
+        with (patch("html_verify_release._verified_reuse_context", return_value=context) as source_context,
+              patch("html_verify_release._verify", return_value={}) as inner_verify,
+              patch("html_verify_release._require_formal_release_result", side_effect=add_replace),
+              patch("html_verify_release.validate_expected_builds", return_value={"candidate": build}),
+              patch("html_verify_release._validate_build_proof", return_value=build) as build_verify):
             with self.assertRaisesRegex(ValueError, "Git replacement refs"):
                 gate.verify_source_reuse(self.bundle, self.root, measured_sha, current_bundle,
                                          current_sha, "common/candidate-build.json", artifact_sha)
@@ -63,8 +64,8 @@ class ReuseIdentityTest(MeasurementFixture):
         reader.file.return_value = proof_path
         reader.json.side_effect = ValueError("reached source evidence validation")
 
-        with (patch.object(gate, "LOCK_SHA", "0" * 64),
-              patch.object(gate.html_performance_owner_lock, "admit_owner_harness_lock",
+        with (patch("html_verify_build_proof.LOCK_SHA", "0" * 64),
+              patch.object(html_performance_owner_lock, "admit_owner_harness_lock",
                            return_value=(owner_bytes, owner_sha)) as admit):
             with self.assertRaisesRegex(ValueError, "build artifact lock differs"):
                 gate._validate_build_proof(reader, self.root, {}, "candidate")
@@ -103,10 +104,10 @@ class ReuseIdentityTest(MeasurementFixture):
         bundle = Mock(spec=gate.Bundle)
         bundle.manifest = {"head": self.head, "attempts": attempts}
         bundle.json.side_effect = lambda index: rows[index]
-        with (patch.object(gate, "Bundle", return_value=bundle),
-              patch.object(gate, "_verified_reuse_context", return_value=context),
-              patch.object(gate, "_verified_v3_reuse_context", return_value=context),
-              patch.object(gate, "_require_catalog_attempt_set")):
+        with (patch("html_verify_measurements.Bundle", return_value=bundle),
+              patch("html_verify_measurements._verified_reuse_context", return_value=context),
+              patch("html_verify_measurements._verified_v3_reuse_context", return_value=context),
+              patch("html_verify_measurements._require_catalog_attempt_set")):
             with self.assertRaisesRegex(ValueError, "current build equivalence"):
                 gate._verify(self.bundle, self.root, require_catalog=True)
             for key, changed in (
@@ -148,15 +149,16 @@ class ReuseIdentityTest(MeasurementFixture):
                 "rustcLauncher", "guardPython")
         old: JsonObject = {key: "original" for key in keys}
         manifest_sha = gate.sha256(self.bundle / "bundle.json")
-        with (patch.object(gate, "Bundle", return_value=bundle),
-              patch.object(gate, "_verified_reuse_context", return_value=context),
-              patch.object(gate, "_verified_v3_reuse_context", return_value=context),
-              patch.object(gate, "_verify", return_value={}),
-              patch.object(gate, "_require_formal_release_result"),
-              patch.object(gate, "_v3_origin_and_endpoints", return_value=(context, old))):
+        with (patch("html_verify_release.Bundle", return_value=bundle),
+              patch("html_verify_builds.Bundle", return_value=bundle),
+              patch("html_verify_release._verified_reuse_context", return_value=context),
+              patch("html_verify_builds._verified_v3_reuse_context", return_value=context),
+              patch("html_verify_release._verify", return_value={}),
+              patch("html_verify_release._require_formal_release_result"),
+              patch("html_verify_builds._v3_origin_and_endpoints", return_value=(context, old))):
             for key in ("binarySha256", "lockSha256", "cargoConfigPins", "buildEnvironmentSha256"):
                 with self.subTest(key=key), \
-                     patch.object(gate, "_validate_build_proof", return_value={**old, "head": self.head, key: "changed"}):
+                     patch("html_verify_builds._validate_build_proof", return_value={**old, "head": self.head, key: "changed"}):
                     with self.assertRaisesRegex(ValueError, "measured and current build differ: " + key):
                         gate.verify_source_reuse(self.bundle, self.root, manifest_sha, self.bundle,
                                                  manifest_sha, "artifact", "a" * 64)

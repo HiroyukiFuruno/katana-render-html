@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import cast
 from unittest.mock import patch
 
+import html_verify_current
 from html_verification_context import JsonObject, gate
 from html_verification_measurements import MeasurementFixture
 from html_verification_objects import json_array_at, json_object
@@ -61,26 +62,26 @@ class SourceIntegrityTest(MeasurementFixture):
         before = gate.read_json(self.bundle / "0/before.json")
         records = gate.current_source(self.root, before)
         shared = gate.SharedCurrentSource(self.root, self.head, records, Path(cast(str, before["root"])))
-        self.assertEqual(gate._shared_current_source(self.root, before, shared), records)
+        self.assertEqual(html_verify_current._shared_current_source(self.root, before, shared), records)
         for field, replacement in (("head", "0" * 40), ("root", "relative"),
                                    ("trackedPaths", []), ("untrackedPaths", ["unknown"])):
             changed = dict(before)
             changed[field] = replacement
             with self.subTest(field=field), self.assertRaises(ValueError):
-                gate._shared_current_source(self.root, changed, shared)
+                html_verify_current._shared_current_source(self.root, changed, shared)
         changed = dict(before)
         changed["files"] = []
         with self.assertRaises(ValueError):
-            gate._shared_current_source(self.root, changed, shared)
+            html_verify_current._shared_current_source(self.root, changed, shared)
         with self.assertRaises(ValueError):
-            gate._shared_current_source(self.root.parent, before, shared)
+            html_verify_current._shared_current_source(self.root.parent, before, shared)
 
     def test_shared_source_does_not_skip_later_snapshot_validation(self) -> None:
         bundle = gate.Bundle(self.bundle)
         expected = bundle.json(gate._object(gate._objects(bundle.manifest["attempts"], "attempts")[0],
                                             "first attempt")["expected"])
         legacy_lock_sha = gate.sha256(self.root / gate.HARNESS_ROOT / "Cargo.lock")
-        self.enterContext(patch.object(gate, "LOCK_SHA", legacy_lock_sha))
+        self.enterContext(patch("html_verify_contract.LOCK_SHA", legacy_lock_sha))
         for arm in json_object(expected["arms"]).values():
             json_object(arm)["lock_sha256"] = legacy_lock_sha
         pair = gate._object(expected["sourcePair"], "source pair")
@@ -113,7 +114,7 @@ class SourceIntegrityTest(MeasurementFixture):
                    "lock_sha256": historical["lockSha256"]},
         }
         expected["arms"] = arms
-        with patch.object(gate, "LOCK_SHA", "0" * 64):
+        with patch("html_verify_contract.LOCK_SHA", "0" * 64):
             valid = {"baseline": historical, "candidate": candidate}
             self.assertEqual(gate.source_contract(bundle, self.root, expected, validated_builds=valid)["head"], self.head)
             for key in ("head", "sourceSnapshotSha256", "lockSha256"):

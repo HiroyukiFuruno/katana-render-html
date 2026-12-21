@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
+import html_verify_build_artifact
 from html_verification_context import JsonObject, gate
 from html_verification_objects import json_object
 
@@ -43,18 +45,18 @@ class BuildLauncherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             bundle, proof, argv, raw = self.guard_fixture(root)
-            with patch.object(gate.sys, "executable", str(root / "different-reader-python")):
-                self.assertEqual(gate._guard_python_from_proof(bundle, proof, root, argv, raw), Path(argv[0]))
+            with patch.object(sys, "executable", str(root / "different-reader-python")):
+                self.assertEqual(html_verify_build_artifact._guard_python_from_proof(bundle, proof, root, argv, raw), Path(argv[0]))
             with self.assertRaisesRegex(ValueError, "lifecycle differs"):
-                gate._guard_python_from_proof(bundle, proof, root, [str(root / "different"), *argv[1:]], raw)
+                html_verify_build_artifact._guard_python_from_proof(bundle, proof, root, [str(root / "different"), *argv[1:]], raw)
             python = json_object(proof["guardPython"])
             python["launcher"] = str(root / "other-launcher")
             with self.assertRaisesRegex(ValueError, "launcher differs"):
-                gate._guard_python_from_proof(bundle, proof, root, argv, raw)
+                html_verify_build_artifact._guard_python_from_proof(bundle, proof, root, argv, raw)
             python["launcher"] = argv[0]
             (root / "python-executable").write_bytes(b"modified")
             with self.assertRaises(ValueError):
-                gate._guard_python_from_proof(bundle, proof, root, argv, raw)
+                html_verify_build_artifact._guard_python_from_proof(bundle, proof, root, argv, raw)
 
     def test_rustup_launcher_and_selected_toolchain_are_pinned_separately(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

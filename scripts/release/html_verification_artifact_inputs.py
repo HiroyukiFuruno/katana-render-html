@@ -5,6 +5,7 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 
+import html_verify_build_environment
 from html_verification_context import gate
 
 
@@ -44,12 +45,12 @@ class ArtifactInputsTest(unittest.TestCase):
                            "CARGO_HOME": str(home / ".cargo"), "CARGO_TARGET_DIR": str(root / "target"),
                            "TERM": "build-terminal", "SHLVL": "2"}
             proof = {"buildEnvironmentSha256": "a" * 64}
-            gate._validate_build_environment(proof, root, harness, cargo, environment)
+            html_verify_build_environment._validate_build_environment(proof, root, harness, cargo, environment)
             environment.update({"TERM": "consumer-terminal", "SHLVL": "7"})
-            gate._validate_build_environment(proof, root, harness, cargo, environment)
+            html_verify_build_environment._validate_build_environment(proof, root, harness, cargo, environment)
             environment["CARGO_BUILD_TARGET"] = "aarch64-unknown-linux-gnu"
             with self.assertRaisesRegex(RuntimeError, "environment target selection"):
-                gate._validate_build_environment(proof, root, harness, cargo, environment)
+                html_verify_build_environment._validate_build_environment(proof, root, harness, cargo, environment)
 
     def test_guarded_build_argv_accepts_only_exact_capacity_and_cargo_tokens(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

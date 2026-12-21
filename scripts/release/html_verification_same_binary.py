@@ -9,6 +9,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import html_verify_builds
+import html_verify_reuse
 from html_verification_context import JsonObject, gate
 from html_verification_measurements import MeasurementFixture
 
@@ -36,13 +38,13 @@ class SameBinaryTest(MeasurementFixture):
         new: JsonObject = {**old, "head": "d" * 40}
         context = SourceReuseContext("a" * 40, "d" * 40, {}, (), True)
         expected: JsonObject = {"endpointRefs": {"before": "before", "end": "end"}}
-        with (patch.object(gate, "Bundle", return_value=current_bundle),
-              patch.object(gate, "sha256", return_value="b" * 64),
-              patch.object(gate, "git", return_value="d" * 40),
-              patch.object(gate, "_v3_origin_and_endpoints", return_value=(context, old)) as origin,
-              patch.object(gate, "_validate_build_proof", return_value=new) as proof,
-              patch.object(gate, "_verified_v3_reuse_context", return_value=context) as source):
-            self.assertEqual(gate._same_binary_v3_reuse_context(
+        with (patch("html_verify_builds.Bundle", return_value=current_bundle),
+              patch("html_verify_builds.sha256", return_value="b" * 64),
+              patch("html_verify_builds.git", return_value="d" * 40),
+              patch("html_verify_builds._v3_origin_and_endpoints", return_value=(context, old)) as origin,
+              patch("html_verify_builds._validate_build_proof", return_value=new) as proof,
+              patch("html_verify_builds._verified_v3_reuse_context", return_value=context) as source):
+            self.assertEqual(html_verify_builds._same_binary_v3_reuse_context(
                 bundle, self.root, expected, {}, current, git_query=None), context)
             self.assertEqual(proof.call_count, 1)
             self.assertEqual(origin.call_count, 1)
@@ -51,25 +53,25 @@ class SameBinaryTest(MeasurementFixture):
                 with self.subTest(key=key):
                     proof.return_value = {**new, key: "different"}
                     with self.assertRaisesRegex(ValueError, "measured and current build differ"):
-                        gate._same_binary_v3_reuse_context(
+                        html_verify_builds._same_binary_v3_reuse_context(
                             bundle, self.root, expected, {}, current, git_query=None)
             source.reset_mock()
             proof.side_effect = ValueError("forged build proof")
             with self.assertRaisesRegex(ValueError, "forged build proof"):
-                gate._same_binary_v3_reuse_context(
+                html_verify_builds._same_binary_v3_reuse_context(
                     bundle, self.root, expected, {}, current, git_query=None)
             source.assert_not_called()
             proof.side_effect = None
             proof.return_value = new
             origin.side_effect = ValueError("forged measured origin")
             with self.assertRaisesRegex(ValueError, "forged measured origin"):
-                gate._same_binary_v3_reuse_context(
+                html_verify_builds._same_binary_v3_reuse_context(
                     bundle, self.root, expected, {}, current, git_query=None)
             source.assert_not_called()
             origin.side_effect = None
             tool["environmentSha256"] = "0" * 64
             with self.assertRaisesRegex(ValueError, "measurement execution environment differs"):
-                gate._same_binary_v3_reuse_context(
+                html_verify_builds._same_binary_v3_reuse_context(
                     bundle, self.root, expected, {}, current, git_query=None)
             source.assert_not_called()
 
@@ -84,15 +86,15 @@ class SameBinaryTest(MeasurementFixture):
             if args[0] == "show" and not text:
                 return current
             raise AssertionError(args)
-        gate._require_reviewed_same_binary_program(self.root, head, git_query=query)
+        html_verify_reuse._require_reviewed_same_binary_program(self.root, head, git_query=query)
         with patch.object(reuse, "reviewed_same_binary_self", return_value=False):
             with self.assertRaisesRegex(ValueError, "reviewed same-binary source differs"):
-                gate._require_reviewed_same_binary_program(self.root, head, git_query=query)
+                html_verify_reuse._require_reviewed_same_binary_program(self.root, head, git_query=query)
         def wrong_base(_root: Path, _args: Sequence[str], _input: bytes | None,
                        _text: bool) -> str | bytes:
             return "b" * 40
         with self.assertRaisesRegex(ValueError, "not an ancestor"):
-            gate._require_reviewed_same_binary_program(self.root, head, git_query=wrong_base)
+            html_verify_reuse._require_reviewed_same_binary_program(self.root, head, git_query=wrong_base)
 
     def test_v3_reader_reauthenticates_current_build_reference(self) -> None:
         from html_performance_source_reuse import SourceReuseContext
@@ -105,8 +107,8 @@ class SameBinaryTest(MeasurementFixture):
                            "attempts": [{"expected": "first", "result": "result"}]}
         bundle.json.side_effect = lambda key: first if key == "first" else {}
         current = gate.PartialEpochCurrentBuild(self.bundle, "a" * 64, "worker", "b" * 64)
-        with (patch.object(gate, "Bundle", return_value=bundle),
-              patch.object(gate, "_same_binary_v3_reuse_context",
+        with (patch("html_verify_measurements.Bundle", return_value=bundle),
+              patch("html_verify_measurements._same_binary_v3_reuse_context",
                            side_effect=ValueError("forged build proof")) as reauthenticate):
             with self.assertRaisesRegex(ValueError, "forged build proof"):
                 gate._verify(self.bundle, self.root, require_catalog=True,

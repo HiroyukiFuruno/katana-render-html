@@ -3,6 +3,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import html_verify_capacity
 from html_verification_context import JsonObject, gate
 from html_verification_measurements import MeasurementFixture
 
@@ -10,7 +11,7 @@ from html_verification_measurements import MeasurementFixture
 class CheckoutFixture(MeasurementFixture):
     def _program_checkout(self, root: Path, commit_label: str | None = None, *,
                           mode_path: Path | None = None, executable: bool = False) -> JsonObject:
-        gate._cargo_capacity_guard()
+        html_verify_capacity._cargo_capacity_guard()
         from shared_capacity import load_shared_capacity_module
 
         source_digest = load_shared_capacity_module("cargo_capacity_guard_records").source_digest

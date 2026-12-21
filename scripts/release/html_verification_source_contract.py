@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import cast
 from unittest.mock import Mock, patch
 
+import html_verify_acceptance
 from html_verification_context import JsonObject, gate
 from html_verification_measurements import MeasurementFixture
 from html_verification_objects import json_object
@@ -16,38 +17,38 @@ class SourceContractTest(MeasurementFixture):
         bundle = Mock(spec=gate.Bundle)
         rows: dict[str, JsonObject] = {str(index): {} for index in range(84)}
         bundle.json.side_effect = lambda ref: rows[str(json_object(ref)["path"])]
-        self.assertEqual(gate._catalog_memory_summary(bundle, attempts), {})
+        self.assertEqual(html_verify_acceptance._catalog_memory_summary(bundle, attempts), {})
         for row in rows.values():
             row["memoryPolicy"] = {"version": "html-memory-v2"}
-        self.assertEqual(gate._catalog_memory_summary(bundle, attempts), {
+        self.assertEqual(html_verify_acceptance._catalog_memory_summary(bundle, attempts), {
             "memoryPolicyVersion": "html-memory-v2", "retainedMemoryConditions": 84,
         })
         assessments = [{"version": "html-memory-v3", "conditionId": str(index)}
                        for index in range(84)]
         rows["0"] = {"memoryPolicy": {"version": "html-memory-v3"}}
-        self.assertEqual(gate._catalog_memory_summary(bundle, attempts, assessments=assessments), {
+        self.assertEqual(html_verify_acceptance._catalog_memory_summary(bundle, attempts, assessments=assessments), {
             "memoryPolicyVersion": "html-memory-v3", "retainedMemoryConditions": 84,
             "memoryPolicyAssessments": assessments,
         })
         with self.assertRaisesRegex(ValueError, "version differs"):
-            gate._catalog_memory_summary(bundle, attempts)
+            html_verify_acceptance._catalog_memory_summary(bundle, attempts)
         with self.assertRaisesRegex(ValueError, "assessment differs"):
-            gate._catalog_memory_summary(bundle, attempts, assessments=assessments[:-1])
+            html_verify_acceptance._catalog_memory_summary(bundle, attempts, assessments=assessments[:-1])
         rows["0"] = {}
         with self.assertRaisesRegex(ValueError, "all 84 conditions"):
-            gate._catalog_memory_summary(bundle, attempts)
+            html_verify_acceptance._catalog_memory_summary(bundle, attempts)
         rows["0"] = {"memoryPolicy": {"version": "wrong"}}
         with self.assertRaisesRegex(ValueError, "version differs"):
-            gate._catalog_memory_summary(bundle, attempts)
+            html_verify_acceptance._catalog_memory_summary(bundle, attempts)
         with self.assertRaisesRegex(ValueError, "all 84 conditions"):
-            gate._catalog_memory_summary(bundle, attempts[:-1])
+            html_verify_acceptance._catalog_memory_summary(bundle, attempts[:-1])
 
     def test_v3_source_contract_keeps_fixed_and_live_contexts_separate(self) -> None:
         import html_performance_epoch_reuse as epoch
 
         expected = gate.read_json(self.expected_paths[0])
         fixed_lock_sha = gate.sha256(self.root / gate.HARNESS_ROOT / "Cargo.lock")
-        self.enterContext(patch.object(gate, "LOCK_SHA", fixed_lock_sha))
+        self.enterContext(patch("html_verify_contract.LOCK_SHA", fixed_lock_sha))
         for arm in json_object(expected["arms"]).values():
             json_object(arm)["lock_sha256"] = fixed_lock_sha
         old_pair = json_object(expected["sourcePair"])
@@ -101,7 +102,7 @@ class SourceContractTest(MeasurementFixture):
             str(pins[0]["sha256"]), str(pins[1]["sha256"]), str(pins[2]["sha256"]),
             cast(JsonObject, projection), cast(JsonObject, projection), cast(JsonObject, projection),
         )
-        program_validation = patch.object(gate, "_v3_program_source", return_value={})
+        program_validation = patch("html_verify_contract._v3_program_source", return_value={})
         program_validation.start()
         self.addCleanup(program_validation.stop)
         result = gate.source_contract(bundle, self.root, expected, epoch_validation=validation)

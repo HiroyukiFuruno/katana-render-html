@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,10 +27,10 @@ class JsonAdmissionTest(unittest.TestCase):
                                            "memoryPolicyVersion": version}
                 for result, status in ((attestation, 0), ({**attestation, "conditions": 83}, 1),
                                        ({**attestation, "memoryPolicyVersion": preceding}, 1)):
-                    with (self.subTest(result=result, flag=flag), patch.object(gate.sys, "argv", argv),
-                          patch.object(gate.sys, "stdout", io.StringIO()),
-                          patch.object(gate.sys, "stderr", io.StringIO()),
-                          patch.object(gate, "acquire", return_value=result) as acquire):
+                    with (self.subTest(result=result, flag=flag), patch.object(sys, "argv", argv),
+                          patch.object(sys, "stdout", io.StringIO()),
+                          patch.object(sys, "stderr", io.StringIO()),
+                          patch("html_verify_cli.acquire", return_value=result) as acquire):
                         self.assertEqual(gate.main(), status)
                         self.assertNotEqual(acquire.call_args.args[0], root)
 
@@ -42,10 +43,10 @@ class JsonAdmissionTest(unittest.TestCase):
             result: JsonObject = {"head": "a" * 40}
             argv = ["verify_html_performance_evidence.py", "--repo", str(root),
                     "--evidence-dir", str(existing), "--repository", "owner/repo"]
-            with patch.object(gate.sys, "argv", argv), \
-                 patch.object(gate.sys, "stdout", io.StringIO()) as stdout, \
-                 patch.object(gate, "acquire", return_value=result) as acquire, \
-                 patch.object(gate, "verify") as local_verify:
+            with patch.object(sys, "argv", argv), \
+                 patch.object(sys, "stdout", io.StringIO()) as stdout, \
+                 patch("html_verify_cli.acquire", return_value=result) as acquire, \
+                 patch("html_verify_cli.verify") as local_verify:
                 self.assertEqual(gate.main(), 0)
             self.assertEqual(json.loads(stdout.getvalue()), result)
             self.assertNotEqual(acquire.call_args.args[0], existing)
@@ -61,14 +62,14 @@ class JsonAdmissionTest(unittest.TestCase):
             argv = ["verify_html_performance_evidence.py", "--repo", str(root),
                     "--evidence-dir", str(existing), "--repository", "owner/repo"]
             environment = {"GITHUB_JOB": "preflight", "GITHUB_EVENT_NAME": "pull_request"}
-            with patch.object(gate.sys, "argv", argv), patch.dict(os.environ, environment), \
-                 patch.object(gate.sys, "stdout", io.StringIO()), \
-                 patch.object(gate, "acquire", return_value={"kind": "owner-local-html-performance"}) as acquire:
+            with patch.object(sys, "argv", argv), patch.dict(os.environ, environment), \
+                 patch.object(sys, "stdout", io.StringIO()), \
+                 patch("html_verify_cli.acquire", return_value={"kind": "owner-local-html-performance"}) as acquire:
                 self.assertEqual(gate.main(), 0)
             self.assertTrue(acquire.call_args.args[3])
-            with patch.object(gate.sys, "argv", argv), patch.dict(os.environ, environment), \
-                 patch.object(gate.sys, "stderr", io.StringIO()), \
-                 patch.object(gate, "acquire", side_effect=ValueError("expired")):
+            with patch.object(sys, "argv", argv), patch.dict(os.environ, environment), \
+                 patch.object(sys, "stderr", io.StringIO()), \
+                 patch("html_verify_cli.acquire", side_effect=ValueError("expired")):
                 self.assertEqual(gate.main(), 1)
 
     def test_candidate_build_cli_emits_only_build_identity_pins(self) -> None:
@@ -80,11 +81,11 @@ class JsonAdmissionTest(unittest.TestCase):
             "buildArtifactSha256": "d" * 64,
             "cargoExecutableSha256": "e" * 64,
         }
-        with patch.object(gate.sys, "argv", ["verify_html_performance_evidence.py", "--repo", ".",
+        with patch.object(sys, "argv", ["verify_html_performance_evidence.py", "--repo", ".",
                     "--evidence-dir", "bundle", "--candidate-build-proof", "build/candidate.json",
                     "--build-artifact-sha256", "f" * 64, "--bundle-manifest-sha256", "0" * 64]), \
-             patch.object(gate.sys, "stdout", io.StringIO()) as stdout, \
-             patch.object(gate, "validate_candidate_build_proof", return_value=expected) as verify:
+             patch.object(sys, "stdout", io.StringIO()) as stdout, \
+             patch("html_verify_cli.validate_candidate_build_proof", return_value=expected) as verify:
             self.assertEqual(gate.main(), 0)
         verify.assert_called_once_with(Path("bundle"), Path(".").resolve(), "0" * 64,
                                        "build/candidate.json", "f" * 64)
@@ -96,7 +97,7 @@ class JsonAdmissionTest(unittest.TestCase):
             "htmlStage90": {"acceptance": False, "fontIdentityEquivalence": "not-established"},
             "performanceNonregression": True,
         }
-        with patch.object(gate, "_verify", return_value=result):
+        with patch("html_verify_release._verify", return_value=result):
             with self.assertRaisesRegex(ValueError, "HTML84 visual acceptance is not established"):
                 gate.verify(Path("bundle"), Path("repo"))
 
@@ -105,7 +106,7 @@ class JsonAdmissionTest(unittest.TestCase):
             "htmlStage90": {"acceptance": False, "fontIdentityEquivalence": "not-established"},
             "performanceNonregression": True,
         }
-        with patch.object(gate, "_verify", return_value=result) as verify:
+        with patch("html_verify_acquisition._verify", return_value=result) as verify:
             self.assertIs(gate._verify_catalog_diagnostic(Path("bundle"), Path("repo")), result)
         verify.assert_called_once_with(
             Path("bundle"), Path("repo"), git_query=None,
@@ -117,11 +118,11 @@ class JsonAdmissionTest(unittest.TestCase):
             "htmlStage90": {"acceptance": False, "fontIdentityEquivalence": "not-established"},
             "performanceNonregression": True,
         }
-        with patch.object(gate.sys, "argv", [
+        with patch.object(sys, "argv", [
             "verify_html_performance_evidence.py", "--repo", "repo",
             "--evidence-dir", "bundle", "--diagnostic-only",
-        ]), patch.object(gate.sys, "stdout", io.StringIO()) as stdout, \
-             patch.object(gate, "_verify_catalog_diagnostic", return_value=result) as verify:
+        ]), patch.object(sys, "stdout", io.StringIO()) as stdout, \
+             patch("html_verify_cli._verify_catalog_diagnostic", return_value=result) as verify:
             self.assertEqual(gate.main(), 0)
         verify.assert_called_once_with(Path("bundle"), Path("repo"))
         self.assertEqual(json.loads(stdout.getvalue()), result)

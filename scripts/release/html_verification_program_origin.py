@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 import html_performance_host_load_validation as host_load_validation
 import html_performance_worker_pairs as worker_pairs
+import html_verify_reuse
 from html_verification_context import JsonObject, gate
 from html_verification_measurements import MeasurementFixture
 from html_verification_objects import json_object
@@ -111,8 +112,8 @@ class ProgramOriginTest(MeasurementFixture):
         attempt: JsonObject = {"expected": "expected", "pairManifest": "manifest"}
         with self.assertRaisesRegex(ValueError, "mixed host-load methods"):
             host_load_validation.verify_catalog_host_load(bundle, [attempt], legacy)
-        with patch.object(gate, "_v3_program_source", return_value=cpu) as authenticate:
-            selected = gate._host_load_source_records(bundle, self.root, expected, self.head, git_query=None)
+        with patch("html_verify_reuse._v3_program_source", return_value=cpu) as authenticate:
+            selected = html_verify_reuse._host_load_source_records(bundle, self.root, expected, self.head, git_query=None)
             self.assertEqual(host_load_validation._method(selected), "cpu-busy")
             with patch.object(worker_pairs, "_cpu_attempt",
                               side_effect=lambda _bundle, worker, *_: (worker["sample"], True, 0.1, 0.1)):
@@ -121,9 +122,9 @@ class ProgramOriginTest(MeasurementFixture):
                                                  memory_policy_version=None)
             authenticate.side_effect = ValueError("program differs")
             with self.assertRaisesRegex(ValueError, "program differs"):
-                gate._host_load_source_records(bundle, self.root, expected, self.head, git_query=None)
-        with patch.object(gate, "committed_records", return_value=legacy) as records:
-            selected = gate._host_load_source_records(bundle, self.root,
+                html_verify_reuse._host_load_source_records(bundle, self.root, expected, self.head, git_query=None)
+        with patch("html_verify_reuse.committed_records", return_value=legacy) as records:
+            selected = html_verify_reuse._host_load_source_records(bundle, self.root,
                                                       {"sourcePair": {}}, self.head, git_query=None)
             self.assertEqual(host_load_validation._method(selected), "legacy-load-average")
             records.assert_called_once_with(self.root, self.head, git_query=None)

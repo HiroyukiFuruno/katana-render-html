@@ -94,8 +94,10 @@ class CapacityReceiptTest(MeasurementFixture):
             self.assertEqual(tuple(args), ("show", self.head + ":" + gate.HARNESS_ROOT + "Cargo.lock"))
             return old.decode("utf8")
         wrong = selection._replace(build_pins={"lockSha256": "0" * 64})
-        with patch.object(gate, "LOCK_SHA", hashlib.sha256(current).hexdigest()):
-            with patch.object(gate, "_historical_reference_source", side_effect=RuntimeError("history reached")):
+        current_sha = hashlib.sha256(current).hexdigest()
+        with (patch("html_verify_build_proof.LOCK_SHA", current_sha),
+              patch("html_verify_build_plan.LOCK_SHA", current_sha)):
+            with patch("html_verify_build_proof._historical_reference_source", side_effect=RuntimeError("history reached")):
                 with self.assertRaisesRegex(RuntimeError, "history reached"):
                     gate._validate_build_proof(bundle, self.root, ref, "candidate",
                                                historical_reference=selection, git_query=query)

@@ -5,8 +5,6 @@ import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from html_performance_worker_output import invocation_order
-
 if TYPE_CHECKING:
     from verify_html_performance_evidence import Bundle, JsonObject
 
@@ -76,7 +74,7 @@ def _cpu_attempt(bundle: Bundle, row: JsonObject, expected: JsonObject, order: J
             "host-load worker lifecycle differs")
     sample = _integer(row.get("sample"), "host-load sample")
     _validate_worker_lifecycle_identity(
-        expected, invocation_order(expected, order), lifecycle, sample=sample, exit_code=0,
+        expected, order, lifecycle, sample=sample, exit_code=0,
     )
     if accepted:
         require(during is not None and during <= 0.25, "accepted host-load worker exceeds limit")

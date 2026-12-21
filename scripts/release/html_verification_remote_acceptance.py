@@ -71,7 +71,7 @@ class RemoteAcceptanceTest(AcquisitionFixture):
             "signature": {"certificate": certificate}, "verifiedTimestamps": [], "statement": statement}}
         def verified() -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess([], 0, stdout=json.dumps([row]), stderr="")
-        with patch.object(gate.subprocess, "run", side_effect=lambda *_args, **_kwargs: verified()) as command, \
+        with patch.object(subprocess, "run", side_effect=lambda *_args, **_kwargs: verified()) as command, \
              patch.object(attestation, "_require_reviewed_workflow_blob"):
             attestation.verify_remote_attestation(archive, self.fixture.root, repository, run, name, "a" * 40)
             argv = command.call_args.args[0]
@@ -115,7 +115,7 @@ class RemoteAcceptanceTest(AcquisitionFixture):
             self.assertIn(path, workflow_paths)
             return {"type": "file", "path": workflow, "sha": blob}
 
-        with (patch.object(gate.subprocess, "run", return_value=completed) as command,
+        with (patch.object(subprocess, "run", return_value=completed) as command,
               patch.object(attestation, "_github_json", side_effect=github_json) as github,
               patch.object(attestation, "git", return_value=blob) as git):
             attestation.verify_remote_attestation(archive, self.fixture.root, repository, run, "artifact", head)

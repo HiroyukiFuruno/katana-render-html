@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,10 +20,10 @@ class MemoryCliTest(unittest.TestCase):
                           "--evidence-dir", str(self.root)]
 
     def verify_cli(self, result: JsonObject, *extra: str) -> int:
-        with patch.object(gate.sys, "argv", [*self.arguments, *extra]), \
-             patch.object(gate, "verify", return_value=result), \
-             patch.object(gate.sys, "stdout", new_callable=io.StringIO), \
-             patch.object(gate.sys, "stderr", new_callable=io.StringIO):
+        with patch.object(sys, "argv", [*self.arguments, *extra]), \
+             patch("html_verify_cli.verify", return_value=result), \
+             patch.object(sys, "stdout", new_callable=io.StringIO), \
+             patch.object(sys, "stderr", new_callable=io.StringIO):
             return cast(int, gate.main())
 
     def test_v2_requirement_preserves_unflagged_v1_and_rejects_invalid_summaries(self) -> None:
@@ -80,18 +81,18 @@ class MemoryCliTest(unittest.TestCase):
                 ({"reuseEligibility": True, **valid}, 1)]
         for payload, expected in rows:
             with self.subTest(payload=payload), \
-                 patch.object(gate.sys, "argv", [*self.arguments, "--require-memory-policy-v2",
+                 patch.object(sys, "argv", [*self.arguments, "--require-memory-policy-v2",
                                                   "--reuse-request", str(self.root / "request")]), \
                  patch("html_performance_source_reuse_cli.verify_reuse_request", return_value=payload), \
-                 patch.object(gate.sys, "stdout", new_callable=io.StringIO), \
-                 patch.object(gate.sys, "stderr", new_callable=io.StringIO):
+                 patch.object(sys, "stdout", new_callable=io.StringIO), \
+                 patch.object(sys, "stderr", new_callable=io.StringIO):
                 self.assertEqual(gate.main(), expected)
         (self.root / "reuse-request.json").write_text("{}")
         for measured, expected in ((valid, 0), ({}, 1)):
             payload = {"reuseEligibility": True, "measuredResult": measured}
             with self.subTest(automatic_reuse=measured), \
-                 patch.object(gate.sys, "argv", [*self.arguments, "--require-memory-policy-v2"]), \
+                 patch.object(sys, "argv", [*self.arguments, "--require-memory-policy-v2"]), \
                  patch("html_performance_source_reuse_cli.verify_reuse_request", return_value=payload), \
-                 patch.object(gate.sys, "stdout", new_callable=io.StringIO), \
-                 patch.object(gate.sys, "stderr", new_callable=io.StringIO):
+                 patch.object(sys, "stdout", new_callable=io.StringIO), \
+                 patch.object(sys, "stderr", new_callable=io.StringIO):
                 self.assertEqual(gate.main(), expected)

@@ -4,6 +4,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import html_performance_remote_evidence as remote_evidence
+import html_verify_endpoints
+import html_verify_runtime_identity
 from html_verification_context import JsonObject, gate
 from html_verification_measurements import MeasurementFixture
 from html_verification_objects import json_object
@@ -81,17 +83,17 @@ class RuntimeReceiptsTest(MeasurementFixture):
         data = self.root / "transport-worker"
         data.write_bytes(b"test bytes")
         bundle.file.return_value = data
-        with patch.object(gate, "execution_binary_refs", return_value=pins), \
+        with patch("html_verify_endpoints.execution_binary_refs", return_value=pins), \
              patch.object(provenance, "_native_dependencies", return_value=(["/usr/lib/libSystem.B.dylib"], [])) as parse:
-            gate._v3_worker_observations(bundle, expected, context, {})
+            html_verify_endpoints._v3_worker_observations(bundle, expected, context, {})
             parse.return_value = (["/tmp/injected.dylib"], [])
             with self.assertRaisesRegex(ValueError, "non-system dependencies"):
-                gate._v3_worker_observations(bundle, expected, context, {})
+                html_verify_endpoints._v3_worker_observations(bundle, expected, context, {})
             parse.return_value = ([], [])
             bad_context = {**context, "workerEnvironment": {**json_object(context["workerEnvironment"]),
                            "baseEnvironmentSha256": "0" * 64}}
             with self.assertRaisesRegex(ValueError, "environment contract differs"):
-                gate._v3_worker_observations(bundle, expected, bad_context, {})
+                html_verify_endpoints._v3_worker_observations(bundle, expected, bad_context, {})
 
     def test_v3_runtime_receipts_bind_attempt_identity_and_environment(self) -> None:
         metadata_keys = sorted(("KRR_PERF_RUSTC", "KRR_PERF_CARGO", "KRR_PERF_ENVIRONMENT_SHA256",
@@ -134,8 +136,8 @@ class RuntimeReceiptsTest(MeasurementFixture):
         bundle = Mock(spec=gate.Bundle)
         bundle.file.side_effect = lambda ref: Path(str(json_object(ref)["path"]))
         manifest: JsonObject = {"order": order}
-        with patch.object(gate, "read_json", side_effect=lambda path: files[str(path)]):
-            gate._v3_worker_runtime_execution(bundle, expected, manifest, context)
+        with patch("html_verify_noncomparable.read_json", side_effect=lambda path: files[str(path)]):
+            html_verify_runtime_identity._v3_worker_runtime_execution(bundle, expected, manifest, context)
             candidate = gate._objects(order[1]["workerAttempts"], "candidate attempts")[0]
             candidate_lifecycle = files["/candidate-lifecycle"]
             candidate_execution = json_object(candidate["runtimeExecution"])
@@ -174,8 +176,8 @@ class RuntimeReceiptsTest(MeasurementFixture):
             execution = json_object(baseline["runtimeExecution"])
             execution["metadataValuesSha256"] = "0" * 64
             with self.assertRaisesRegex(ValueError, "process environment differs"):
-                gate._v3_worker_runtime_execution(bundle, expected, manifest, context)
+                html_verify_runtime_identity._v3_worker_runtime_execution(bundle, expected, manifest, context)
             execution["metadataValuesSha256"] = gate._v3_json_digest(values)
             del execution["binaryIdentityBefore"]
             with self.assertRaisesRegex(ValueError, "runtime execution differs"):
-                gate._v3_worker_runtime_execution(bundle, expected, manifest, context)
+                html_verify_runtime_identity._v3_worker_runtime_execution(bundle, expected, manifest, context)

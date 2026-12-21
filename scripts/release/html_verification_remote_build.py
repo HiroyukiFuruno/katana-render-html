@@ -5,6 +5,7 @@ import json
 from unittest.mock import patch
 
 import html_performance_fresh_reference as fresh_reference
+import html_performance_owner_lock
 import html_performance_reference as reference_domain
 import html_performance_remote_admission as remote_admission
 import html_performance_remote_evidence as remote_evidence
@@ -40,7 +41,7 @@ class RemoteBuildTest(MeasurementFixture):
                 })
                 self.save_transport()
                 with (patch.object(remote_evidence, "LOCK_SHA", "0" * 64),
-                      patch.object(gate.html_performance_owner_lock, "admit_owner_harness_lock",
+                      patch.object(html_performance_owner_lock, "admit_owner_harness_lock",
                                    return_value=(lock, owner_sha)) as admit,
                       self.assertRaisesRegex(ValueError, error)):
                     remote_evidence.validate_remote_candidate_build(gate.Bundle(self.bundle), self.root, ref, self.head)

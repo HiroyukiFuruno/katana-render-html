@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import tempfile
 from contextlib import nullcontext
 from pathlib import Path, PureWindowsPath
 from unittest.mock import patch
@@ -133,7 +134,7 @@ class CatalogCaptureTest(MeasurementFixture):
             }
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(result).encode(), stderr=b"")
 
-        with patch.object(gate.subprocess, "run", side_effect=validate_request) as run:
+        with patch.object(subprocess, "run", side_effect=validate_request) as run:
             result = gate.validate_catalog_binary_closure(self.root, bundle, manifest_ref, refs)
 
         request = json_object(observed["request"])
@@ -171,8 +172,8 @@ class CatalogCaptureTest(MeasurementFixture):
                       "manifest": request["manifest"]}
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(result).encode(), stderr=b"")
 
-        with patch.object(gate.tempfile, "TemporaryDirectory", return_value=nullcontext(str(alias))), \
-             patch.object(gate.subprocess, "run", side_effect=validate_request) as run:
+        with patch.object(tempfile, "TemporaryDirectory", return_value=nullcontext(str(alias))), \
+             patch.object(subprocess, "run", side_effect=validate_request) as run:
             result = gate.validate_catalog_binary_closure(self.root, bundle, manifest_ref, refs)
         self.assertEqual(run.call_count, 1)
         self.assertEqual(result["manifest"], manifest_ref)

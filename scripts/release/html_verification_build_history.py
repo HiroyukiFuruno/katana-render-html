@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 from unittest.mock import patch
 
+import html_performance_owner_lock
 import html_performance_reference as reference_domain
 from html_verification_context import gate
 from html_verification_measurements import MeasurementFixture
@@ -21,9 +22,9 @@ class BuildHistoryTest(MeasurementFixture):
                     "sourceSnapshotSha256": "c" * 64, "lockSha256": owner_sha,
                     "buildArtifactSha256": json_text(pin["sha256"]), "cargoExecutableSha256": "d" * 64}
         with (
-            patch.object(gate.html_performance_owner_lock, "admit_owner_harness_lock",
+            patch.object(html_performance_owner_lock, "admit_owner_harness_lock",
                          return_value=(owner_bytes, owner_sha)) as admit,
-            patch.object(gate, "_validate_build_proof", return_value=verified) as validate,
+            patch("html_verify_candidate._validate_build_proof", return_value=verified) as validate,
         ):
             with self.assertRaises(ValueError):
                 gate.validate_candidate_build_proof(self.bundle, self.root, bundle_sha, relative_path, "0" * 64)
@@ -59,11 +60,11 @@ class BuildHistoryTest(MeasurementFixture):
         self.save_transport()
         bundle = gate.Bundle(self.bundle)
         with (
-            patch.object(gate, "LOCK_SHA", "0" * 64),
-            patch.object(gate.html_performance_owner_lock, "admit_owner_harness_lock",
+            patch("html_verify_build_proof.LOCK_SHA", "0" * 64),
+            patch.object(html_performance_owner_lock, "admit_owner_harness_lock",
                          return_value=(controller, controller_sha)) as admit,
-            patch.object(gate, "selected_historical_lock", return_value=(historical, historical_sha)) as select,
-            patch.object(gate, "_historical_reference_source",
+            patch("html_verify_build_proof.selected_historical_lock", return_value=(historical, historical_sha)) as select,
+            patch("html_verify_build_proof._historical_reference_source",
                          side_effect=ValueError("reached historical source validation")),
         ):
             # A valid lock pair reaches validation of the separately bound controller source.

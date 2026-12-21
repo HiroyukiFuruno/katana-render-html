@@ -43,14 +43,14 @@ class PartialEpochTest(MeasurementFixture):
             "sourceSnapshotSha256": old_arm["source_snapshot_sha256"]}
         current_proof: JsonObject = {**common, "head": current_head,
             "binarySha256": old_arm["binary_sha256"], "lockSha256": old_arm["lock_sha256"]}
-        with patch.object(gate, "_validate_build_proof", side_effect=[current_proof, old_proof]) as checked:
+        with patch("html_verify_epoch._validate_build_proof", side_effect=[current_proof, old_proof]) as checked:
             context = gate._verified_partial_epoch_source(bundle, self.root, old_expected, proof)
         self.assertIsInstance(context, SourceReuseContext)
         if not isinstance(context, SourceReuseContext):
             raise AssertionError("partial epoch context differs")
         self.assertEqual(checked.call_count, 2)
         self.assertEqual(context.measured_head, self.head)
-        with patch.object(gate, "_validate_build_proof", side_effect=[{**current_proof, "binarySha256": "0" * 64}, old_proof]):
+        with patch("html_verify_epoch._validate_build_proof", side_effect=[{**current_proof, "binarySha256": "0" * 64}, old_proof]):
             with self.assertRaisesRegex(ValueError, "build differs: binarySha256"):
                 gate._verified_partial_epoch_source(bundle, self.root, old_expected, proof)
         with self.assertRaisesRegex(ValueError, "current build bundle differs"):
@@ -109,9 +109,9 @@ class PartialEpochTest(MeasurementFixture):
         artifact = current_bundle / "common/candidate-build.json"
         artifact_sha = gate.sha256(artifact)
         original = artifact.read_bytes()
-        with (patch.object(gate, "_verify", return_value={}),
-              patch.object(gate, "_require_formal_release_result"),
-              patch.object(gate, "validate_expected_builds", return_value={"candidate": {}})):
+        with (patch("html_verify_release._verify", return_value={}),
+              patch("html_verify_release._require_formal_release_result"),
+              patch("html_verify_release.validate_expected_builds", return_value={"candidate": {}})):
             artifact.write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "transport file hash mismatch"):
                 gate.verify_source_reuse(self.bundle, self.root, measured_sha, current_bundle,

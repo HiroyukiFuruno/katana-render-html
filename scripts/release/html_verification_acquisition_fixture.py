@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import unittest
 import warnings
 import zipfile
@@ -98,7 +99,7 @@ class AcquisitionFixture(unittest.TestCase):
         artifact: JsonObject = {"id": 202, "name": f"html-performance-paired-{self.fixture.head}-101-1", "expired": False, "digest": self.artifact_digest}
         if case == "digest_mismatch":
             artifact["digest"] = "sha256:" + "0" * 64
-        actual_output = gate.subprocess.check_output
+        actual_output = subprocess.check_output
 
         def synthetic_api(args: list[str], **kwargs: object) -> bytes:
             nonlocal downloaded
@@ -149,7 +150,7 @@ class AcquisitionFixture(unittest.TestCase):
         candidate_build = {"binarySha256": candidate["binary_sha256"],
                            "sourceSnapshotSha256": candidate["source_snapshot_sha256"],
                            "lockSha256": candidate["lock_sha256"]}
-        with patch.object(gate.subprocess, "check_output", synthetic_api), \
+        with patch.object(subprocess, "check_output", synthetic_api), \
              patch.object(local_html, "verify_from_api", return_value=(case.startswith("producer_local")
                  or (manual_local and case not in {"manual_local_expired", "manual_local_api_failure"}))), \
              patch.object(local_html, "verify_merged_from_api", create=True,
