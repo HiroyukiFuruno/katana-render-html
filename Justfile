@@ -54,6 +54,7 @@ update:
     fi
     bun update --latest
     bun install --frozen-lockfile
+    python3 -B scripts/release/update_html_validation.py "$validation_tip"
     printf '%s\n' "$node_version" > .node-version
 
 # 固定元から移管された依存の同一性と、現HEADのハーネスロックを照合する。
