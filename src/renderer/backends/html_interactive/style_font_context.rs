@@ -86,13 +86,13 @@ impl CssStyle {
     }
 
     pub(super) fn localize_font_family(&mut self) {
-        let family = self
-            .font_context
-            .family_specified
-            .then_some(self.font_family.as_str());
-        self.font_context.localized_family =
-            SvgRasterizeOps::resolve_html_font_family(family, self.effective_font_language())
-                .map(Arc::from);
+        let language = self.effective_font_language();
+        let resolved = if self.font_context.family_specified {
+            SvgRasterizeOps::resolve_html_font_family(Some(&self.font_family), language)
+        } else {
+            SvgRasterizeOps::initial_html_font_family(language)
+        };
+        self.font_context.localized_family = resolved.map(Arc::from);
     }
 }
 

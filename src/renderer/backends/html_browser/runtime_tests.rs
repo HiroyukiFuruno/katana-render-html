@@ -8,6 +8,19 @@ const TEST_VIEWPORT_WIDTH: u32 = 160;
 const TEST_VIEWPORT_HEIGHT: u32 = 120;
 
 #[test]
+fn initial_font_setup_keeps_open_on_the_caller_and_preserves_errors() {
+    let caller = thread::current().id();
+    let calls = std::cell::Cell::new(0);
+    let result: Result<(), &str> = open_with_initial_font(|| {
+        assert_eq!(thread::current().id(), caller);
+        calls.set(calls.get() + 1);
+        Err("document failed")
+    });
+    assert_eq!(result, Err("document failed"));
+    assert_eq!(calls.get(), 1);
+}
+
+#[test]
 fn open_starts_the_in_process_rust_runtime() -> TestResult {
     let mut session = HtmlRuntime.open(test_source()?, viewport()?)?;
 

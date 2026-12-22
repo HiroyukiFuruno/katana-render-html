@@ -109,9 +109,29 @@ fn default_generic_and_named_fonts_survive_language_changes() {
     let element = |css: &str| CssStyle::from_element("p", &[("style".into(), css.into())], &ja);
     let bold = element("font-weight: bold");
     assert_eq!(
-        bold.used_font_family(),
-        "Hiragino Kaku Gothic ProN, sans-serif"
+        super::SvgRasterizeOps::resolve_html_font_family(None, Some("ja-JP")).as_deref(),
+        Some("Hiragino Kaku Gothic ProN, sans-serif")
     );
+    assert_eq!(
+        Some(bold.used_font_family()),
+        super::SvgRasterizeOps::initial_html_font_family(Some("ja-JP")).as_deref()
+    );
+    let explicit = element("font-family: Hiragino Kaku Gothic ProN;font-weight:bold");
+    assert_eq!(explicit.used_font_family(), "Hiragino Kaku Gothic ProN");
+    let list = "Hiragino Kaku Gothic ProN, sans-serif";
+    let mixed = element(&format!("font-family: {list};font-weight:bold"));
+    assert_eq!(
+        Some(mixed.used_font_family()),
+        super::SvgRasterizeOps::resolve_html_font_family(Some(list), Some("ja-JP")).as_deref()
+    );
+    assert_ne!(bold.used_font_family(), explicit.used_font_family());
+    for text in ["Start", "保存abc"] {
+        let metrics = explicit
+            .line_metrics(text)
+            .expect("explicit Japanese text metrics");
+        assert_eq!(mixed.line_metrics(text), Some(metrics));
+        assert_eq!(bold.line_metrics(text), Some(metrics));
+    }
     for serif in [element("font-family: serif"), element("font: 16px serif")] {
         assert_eq!(serif.used_font_family(), "Hiragino Mincho ProN, serif");
         let english = CssStyle::from_element("em", &[("lang".into(), "en".into())], &serif);
@@ -127,7 +147,7 @@ fn default_generic_and_named_fonts_survive_language_changes() {
 #[test]
 fn document_root_localizes_once_and_preserves_explicit_child_fonts() {
     let root = CssStyle::document_root(620.0, 900.0);
-    let expected = super::SvgRasterizeOps::resolve_html_font_family(None, None);
+    let expected = super::SvgRasterizeOps::initial_html_font_family(None);
     assert_eq!(
         root.used_font_family(),
         expected.as_deref().unwrap_or("serif")
