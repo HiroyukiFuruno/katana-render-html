@@ -18,7 +18,7 @@ with native_coverage_import_path() as shared_release:
 
 OWNER_ROOT = Path(__file__).resolve().parents[2]
 OWNER_WORKFLOW = OWNER_ROOT / gate.OWNER_WORKFLOW_PATH
-OWNER_WORKFLOW_SHA256 = "6756aaecb9563acf7af78a4d05f5cf9ebe94b329df36a15c79faeaf4eb67d5f7"
+OWNER_WORKFLOW_SHA256 = "83cd58da45d369db1c71e94b77752140a02fa5ff828ac1c844fc156a3168e603"
 OWNER_ACTIONS = {
     "html-performance-capture": "9ce0ebfc91b16775cff0720ec343a72384615145d256dfa1812b326087ddf098",
     "html-performance-setup": "a80b17abbeac784f0796b837322ec288458db974994a996cb671f6f5fd5c6687",
