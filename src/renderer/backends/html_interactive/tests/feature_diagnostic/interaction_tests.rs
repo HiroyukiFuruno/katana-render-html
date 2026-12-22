@@ -129,3 +129,42 @@ fn event_click_follows_the_button_when_an_input_precedes_it() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn pointer_click_rejects_a_button_hidden_by_an_overlapping_button() -> TestResult {
+    let html = r#"<style>
+        html,body { margin: 0 }
+        #intended, #front { position: absolute; left: 20px; top: 20px; width: 120px; height: 40px }
+        #intended { z-index: 1 }
+        #front { z-index: 2 }
+    </style><button id="intended">Intended</button><button id="front">Front</button>"#;
+    let mut session = super::super::support::start_with_viewport(html, 320, 240)?;
+    let intended = session
+        .runtime
+        .query_feature_node("#intended")
+        .ok_or("missing intended button")?
+        .0;
+    let front = session
+        .runtime
+        .query_feature_node("#front")
+        .ok_or("missing front button")?
+        .0;
+    let target = session
+        .hit_targets
+        .iter()
+        .find(|target| target.node_id == intended)
+        .ok_or("missing intended hit target")?;
+    let center = (
+        target.x + target.width / 2.0,
+        target.y + target.height / 2.0,
+    );
+
+    assert_eq!(
+        session
+            .hit_target_at(center.0, center.1)
+            .map(|hit| hit.node_id),
+        Some(front)
+    );
+    assert!(super::pointer::pointer_click_with_trace(&mut session, intended).is_err());
+    Ok(())
+}

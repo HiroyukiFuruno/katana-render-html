@@ -2,6 +2,9 @@ use super::super::super::HtmlInteractiveSession;
 use super::super::support::{TestResult, to_string};
 use serde_json::json;
 
+const CLICK_CENTER: f32 = 0.5;
+const MIN_POINTER_POSITION: f32 = 1.0;
+
 pub(super) fn frame_metadata(session: &HtmlInteractiveSession) -> TestResult<serde_json::Value> {
     let frame = session.latest_frame().ok_or("missing actual html frame")?;
     Ok(
@@ -42,8 +45,12 @@ pub(super) fn pointer_click_with_trace(
         .find(|target| target.node_id == node_id)
         .cloned()
         .ok_or("catalog target has no actual pointer hit target")?;
-    let x = (target.x + target.width / 2.0).max(1.0);
-    let y = (target.y + target.height / 2.0 - session.scroll_geometry.scroll_y).max(1.0);
+    let scroll = &session.scroll_geometry;
+    let scale = session.viewport.device_scale_factor;
+    let x = ((target.x + target.width * CLICK_CENTER - scroll.scroll_x) * scale)
+        .max(MIN_POINTER_POSITION);
+    let y = ((target.y + target.height * CLICK_CENTER - scroll.scroll_y) * scale)
+        .max(MIN_POINTER_POSITION);
     let trace = pointer_inputs(x, y);
     dispatch_pointer_trace(session, node_id, x, y, trace)
 }
@@ -75,6 +82,10 @@ fn dispatch_pointer_trace(
 ) -> TestResult<Vec<serde_json::Value>> {
     let mut steps = Vec::new();
     for (kind, input) in trace {
+        // hover や押下で要素が動いても、別要素への操作を対象の記録として残さない。
+        if session.hit_target_at(x, y).map(|hit| hit.node_id) != Some(node_id) {
+            return Err(format!("catalog {kind} misses the requested node"));
+        }
         let before = frame_metadata(session)?;
         session.dispatch_input(input).map_err(to_string)?;
         let after = frame_metadata(session)?;
