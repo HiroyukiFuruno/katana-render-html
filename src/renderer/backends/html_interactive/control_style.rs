@@ -16,11 +16,7 @@ pub(super) fn ua_control_style(style: &CssStyle) -> CssStyle {
 
 fn apply_control_typography(style: &mut CssStyle, family: &str) {
     if style.explicit_typography {
-        if !style
-            .font_family
-            .trim_matches(['\'', '"'])
-            .eq_ignore_ascii_case("Arial")
-        {
+        if !style.uses_arial() {
             return;
         }
     } else {

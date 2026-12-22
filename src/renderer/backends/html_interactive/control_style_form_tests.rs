@@ -118,3 +118,46 @@ fn authored_arial_keeps_its_css_value_and_uses_the_document_language() {
         localized.as_deref().unwrap_or(&family)
     );
 }
+
+#[test]
+fn form_controls_measure_the_paint_family_before_layout() {
+    let root = CssStyle::browser_default();
+    let styled = |tag: &str, font: &str, lang: &str| {
+        CssStyle::from_element(
+            tag,
+            &[
+                ("lang".into(), lang.into()),
+                (
+                    "style".into(),
+                    format!("font-family: {font};font-size: 13px"),
+                ),
+            ],
+            &root,
+        )
+    };
+    for tag in ["button", "input", "select", "textarea"] {
+        for lang in ["ja-JP", "en"] {
+            let mut control = styled(tag, "Arial", lang);
+            assert_eq!(control.font_family, "Arial");
+            let painted = ua_control_style(&control);
+            if super::SvgRasterizeOps::html_control_arial_family() == "Arial" {
+                assert_eq!(control.line_metric_style("Toggle").family, "Arial");
+                assert_eq!(
+                    control.line_metric_style("実行").family,
+                    painted.used_font_family()
+                );
+                assert_eq!(
+                    control.line_metric_style("Go実行").family,
+                    painted.used_font_family()
+                );
+                assert_eq!(control.line_metrics("実行"), painted.line_metrics("実行"));
+                let child = CssStyle::from_element("span", &[], &control);
+                assert_eq!(child.line_metric_style("実行").family, "Arial");
+                control.set_font_family("Georgia".into());
+                assert_eq!(control.line_metric_style("実行").family, "Georgia");
+            }
+            assert_eq!(styled(tag, "Georgia", lang).used_font_family(), "Georgia");
+        }
+    }
+    assert_eq!(styled("span", "Arial", "ja").used_font_family(), "Arial");
+}

@@ -6,6 +6,7 @@ use std::sync::Arc;
 pub(in crate::renderer::backends::html_interactive) struct FontContext {
     family_specified: bool,
     localized_family: Option<Arc<str>>,
+    control_fallback: Option<Arc<str>>,
     language: Option<Arc<str>>,
 }
 
@@ -37,7 +38,18 @@ impl CssStyle {
     }
 
     pub(in super::super) fn line_metrics(&self, text: &str) -> Option<(f32, f32)> {
-        SvgRasterizeOps::html_line_metrics_for_style(text, self.raster_font_style())
+        SvgRasterizeOps::html_line_metrics_for_style(text, self.line_metric_style(text))
+    }
+
+    pub(in super::super) fn line_metric_style(&self, text: &str) -> HtmlFontStyle<'_> {
+        let mut style = self.raster_font_style();
+        // ASCII の行は既知の Arial だけで測れる。代替が必要な行は描画と同じ候補順で測る。
+        if !text.is_ascii()
+            && let Some(family) = &self.font_context.control_fallback
+        {
+            style.family = family;
+        }
+        style
     }
 
     pub(in super::super) fn line_baseline(&self, text: &str) -> Option<f32> {
@@ -76,16 +88,44 @@ impl CssStyle {
         self.localize_font_family();
     }
 
+    pub(in super::super) fn uses_arial(&self) -> bool {
+        self.font_family
+            .trim_matches(['\'', '"'])
+            .eq_ignore_ascii_case("Arial")
+    }
+
+    pub(super) fn resolve_control_font(&mut self, tag: Option<&str>) {
+        // 部品専用の計測候補を子要素へ継承させない。
+        self.font_context.control_fallback =
+            if matches!(tag, Some("button" | "input" | "select" | "textarea"))
+                && self.uses_arial()
+                && SvgRasterizeOps::html_control_arial_family() == "Arial"
+            {
+                self.control_arial_family()
+            } else {
+                None
+            };
+    }
+
     pub(in super::super) fn localize_control_arial(&mut self) {
+        self.font_context.localized_family = self
+            .font_context
+            .control_fallback
+            .clone()
+            .or_else(|| self.control_arial_family());
+    }
+
+    fn control_arial_family(&self) -> Option<Arc<str>> {
         // Chrome は計算値を Arial のまま保ち、未収録の文字に言語別の代替書体を使う。
-        self.font_context.localized_family = SvgRasterizeOps::resolve_html_font_family(
+        SvgRasterizeOps::resolve_html_font_family(
             Some("Arial, sans-serif"),
             self.effective_font_language(),
         )
-        .map(Arc::from);
+        .map(Arc::from)
     }
 
     pub(super) fn localize_font_family(&mut self) {
+        self.font_context.control_fallback = None;
         let language = self.effective_font_language();
         let resolved = if self.font_context.family_specified {
             SvgRasterizeOps::resolve_html_font_family(Some(&self.font_family), language)

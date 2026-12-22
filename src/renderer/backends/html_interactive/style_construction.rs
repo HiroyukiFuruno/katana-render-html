@@ -90,6 +90,7 @@ impl CssStyle {
         let started = super::super::text_measurement_diagnostic::start_style_timing();
         let mut style = Self::from_element_attributes_body(tag, attributes, inherited);
         style.resolve_font_context(attribute(attributes, "lang"));
+        style.resolve_control_font(tag);
         super::super::text_measurement_diagnostic::record_style_timing(started);
         style
     }
