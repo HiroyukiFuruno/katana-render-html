@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[2]
 POLICY_PATH = Path("scripts/release/html-fidelity-policy.json")
 SOURCE_PATHS = (
     Path(".github/workflows/html-native.yml"),
+    Path(".github/actions/html-visual/action.yml"),
+    Path(".github/actions/html-performance-setup/action.yml"),
+    Path(".github/actions/html-performance-capture/action.yml"),
+    Path(".github/actions/html-release-preflight/action.yml"),
     POLICY_PATH, Path("scripts/release/html_fidelity_policy.py"), Path("Justfile"),
     Path("scripts/html/fidelity.just"), Path("scripts/html/playwright.config.ts"),
     Path("scripts/html/fidelity-suite.ts"), Path("scripts/html/interim-feature-results.ts"),
