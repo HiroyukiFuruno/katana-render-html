@@ -34,6 +34,20 @@ class ClickReferenceTest(unittest.TestCase):
         return {**self.plan, "operationEvidencePath": str(self.original),
                 "operationEvidenceSha256": gate.sha256(self.original)}
 
+    def test_click_reference_stores_only_plan_and_behavior_digests(self) -> None:
+        # 版ごとの座標は実行時に求める。基準を再生成しても座標表を持ち込まない。
+        path = Path(__file__).resolve().parents[2] / "docs/performance/html-performance-click-reference.json"
+        master = gate.read_json(path)
+        self.assertEqual(set(master), {"schema", "referenceSha256", "conditions"})
+        conditions = gate._object(master["conditions"], "reference conditions")
+        self.assertEqual(len(conditions), 18)
+        for name, value in conditions.items():
+            with self.subTest(condition=name):
+                record = gate._object(value, "reference record")
+                self.assertEqual(set(record), {"planSha256", "behaviorSha256"})
+                for digest in record.values():
+                    self.assertRegex(gate._text(digest, "digest"), r"^[0-9a-f]{64}$")
+
     def test_only_reviewed_conditions_use_observed_clicks(self) -> None:
         path = Path(__file__).resolve().parents[2] / REFERENCE_PATH
         self.assertEqual(gate.sha256(path), REFERENCE_SHA256)
