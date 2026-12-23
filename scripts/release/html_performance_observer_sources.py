@@ -9,7 +9,7 @@ from pathlib import Path
 PRODUCER = "scripts/release/produce_html_performance_evidence.py"
 HTML_OWNER_CPU_PRODUCER_SHA256 = "713f145b4780532f2f1124ac1a44d697aa9e46db209cba5fb8858fe6ee314efd"
 # 採取と検証の157ファイルを、履歴と同じ相対パス・SHA・バイト数で照合する。
-_REVIEWED_PROGRAM = "df5930cbdc156d7e9189e1e4172ef9c8f21ca4d5fbe06564e44ea9b22d68d465"
+_REVIEWED_PROGRAM = "ac117c0fede58ec281659a05b85d4ad8ed3fedd57fccfc445ff27ed50c83c64f"
 _ENTRIES = frozenset({
     PRODUCER,
     "scripts/release/verify_html_performance_evidence.py",

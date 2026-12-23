@@ -45,6 +45,17 @@ class ReviewedObserverTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unreviewed"):
             host._method({**previous, host.PRODUCER: self.records[host.PRODUCER]})
 
+    def test_retry_and_probe_must_come_from_the_same_reviewed_program(self) -> None:
+        previous = {
+            "scripts/release/html_production_quiet_window.py":
+                ("6cd2095ada7e78d7db44adc496aa41156574b214d004fb8a45280caf05779d8d", 915),
+            "scripts/release/html_production_worker_observation.py":
+                ("7b9c0415e1d9eb55c9b55cc3cce55e592dc28fdbdcea8a17bccbe59c29fda365", 6067),
+        }
+        for name, record in previous.items():
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "unreviewed"):
+                host._method({**self.records, name: record})
+
     def test_aliased_files_and_source_directory_are_rejected(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

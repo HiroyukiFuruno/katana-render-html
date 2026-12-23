@@ -3,7 +3,9 @@ from __future__ import annotations
 import math
 import subprocess
 from collections.abc import Mapping
+from contextlib import AbstractContextManager
 from pathlib import Path
+from types import TracebackType
 
 import html_performance_host_load as host_load
 import html_performance_inventory as inventory_ops
@@ -18,6 +20,19 @@ from html_production_worker_files import (
     binary_sha_or_none,
     worker_started_from_lifecycle,
 )
+
+
+class _DeferredFailure(AbstractContextManager["_DeferredFailure"]):
+    """中断も試行記録に残し、保存後に呼び出し側で元の例外を送出する。"""
+
+    error: BaseException | None = None
+
+    def __exit__(
+        self, kind: type[BaseException] | None, error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool:
+        self.error = error
+        return error is not None
 
 
 def observe_worker_attempt(
@@ -37,7 +52,7 @@ def observe_worker_attempt(
     batch_deadline: float | None = None,
     capture_runtime_execution: bool = False,
 ) -> WorkerAttemptObservation:
-    probe = await_quiet(batch_deadline)
+    probe = await_quiet(batch_deadline, attempt=attempt)
     load_before = probe.before
     gate.require(math.isfinite(load_before) and 0 <= load_before <= MAX_WORKER_LOAD,
                  "worker pre-load did not reach quiet limit")
@@ -59,8 +74,7 @@ def observe_worker_attempt(
     lifecycle_paths: list[Path] = []
     runtime_observations: list[gate.JsonObject] = []
     result: subprocess.CompletedProcess[bytes] | None = None
-    error: BaseException | None = None
-    try:
+    with _DeferredFailure() as worker:
         if capture_runtime_execution:
             result = _measurement_command(argv, cwd=cwd, env=env, role="worker",
                 log_directory=log_directory, check=False, lifecycle_sink=lifecycle_paths.append,
@@ -68,8 +82,7 @@ def observe_worker_attempt(
         else:
             result = _measurement_command(argv, cwd=cwd, env=env, role="worker",
                 log_directory=log_directory, check=False, lifecycle_sink=lifecycle_paths.append)
-    except BaseException as caught:
-        error = caught
+    error = worker.error
     lifecycle: FilePin | None = None
     if len(lifecycle_paths) == 1:
         lifecycle_path = lifecycle_paths[0]
@@ -88,14 +101,13 @@ def observe_worker_attempt(
     during_times: dict[str, float] | None = None
     load_error: BaseException | None = None
     if worker_started is True:
-        try:
+        with _DeferredFailure() as observation:
             load_after, during_seconds, during_times = host_load.finish(probe)
-        except BaseException as caught:
-            load_error = caught
-            if isinstance(caught, host_load.NoObservation):
-                during_seconds, during_times = caught.interval_seconds, caught.times
-            if error is None and not isinstance(caught, host_load.NoObservation):
-                error = caught
+        load_error = observation.error
+        if isinstance(load_error, host_load.NoObservation):
+            during_seconds, during_times = load_error.interval_seconds, load_error.times
+        elif error is None:
+            error = load_error
     binary_after = binary_sha_or_none(build.binary, binary_cache)
     record: gate.JsonObject = {
         "sample": sample, "attempt": attempt, "loadRatioBefore": load_before,
