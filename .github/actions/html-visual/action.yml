@@ -92,14 +92,12 @@ runs:
       id: visual-catalog
       env:
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      timeout-minutes: 35
       shell: bash
-      run: just html-release-fidelity-check
+      run: timeout --kill-after=10s 35m just html-release-fidelity-check
     - name: Compare HTML interactions against Chrome
       id: visual-interaction
-      timeout-minutes: 15
       shell: bash
-      run: just html-interaction-check
+      run: timeout --kill-after=10s 15m just html-interaction-check
     - name: Upload HTML comparison evidence
       if: >-
         always() && (steps.visual-probe.outputs.directory != '' ||

@@ -95,7 +95,7 @@ impl Drop for JoinOnDrop {
 
 #[cfg(test)]
 #[test]
-fn disconnected_idle_worker_still_runs_the_watchdog() -> Result<(), String> {
+fn disconnected_idle_worker_still_runs_the_watchdog() -> Result<(), HtmlRuntimeError> {
     let batch = Rc::new(Batch::default());
     let mut worker = Worker::new();
     let (disconnected, receiver) = mpsc::channel();
@@ -106,8 +106,7 @@ fn disconnected_idle_worker_still_runs_the_watchdog() -> Result<(), String> {
     Timer::start(Some(batch), move || {
         let _ = started.send(());
     })
-    .finish()
-    .map_err(|e| e.to_string())?;
+    .finish()?;
     assert_eq!(check.try_recv(), Ok(()));
     Ok(())
 }

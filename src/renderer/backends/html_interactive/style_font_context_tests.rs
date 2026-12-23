@@ -1,6 +1,26 @@
 use super::CssStyle;
 
 #[test]
+fn control_metrics_use_the_localized_list_only_for_non_ascii_with_plain_arial() {
+    let mut style = CssStyle::browser_default();
+    style.resolve_font_context(Some("ja-JP"));
+    style.set_font_family("Arial".into());
+    assert!(style.control_metric_fallback("Arial, sans-serif").is_none());
+    let fallback = style.control_metric_fallback("Arial");
+    assert_eq!(fallback, style.control_arial_family());
+    // 計測側の分岐は、端末のフォントの有無に左右されない候補列でも検証する。
+    style.font_context.control_fallback = Some("Arial, sans-serif".into());
+    assert_eq!(style.line_metric_style("Go").family, "Arial");
+    assert_eq!(style.line_metric_style("実行").family, "Arial, sans-serif");
+    assert_eq!(
+        style.line_metric_style("Go実行").family,
+        "Arial, sans-serif"
+    );
+    style.resolve_control_font(Some("span"));
+    assert_eq!(style.line_metric_style("実行").family, "Arial");
+}
+
+#[test]
 fn font_family_recomputes_the_inherited_localized_fallback() {
     let mut inherited = CssStyle::from_element(
         "div",

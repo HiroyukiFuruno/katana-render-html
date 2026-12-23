@@ -64,6 +64,34 @@ fn refresh_reuses_the_published_backing_and_forwards_pending_navigation() -> Res
 }
 
 #[test]
+fn refresh_replaces_a_stale_public_generation_and_publishes_it_once() -> Result<(), String> {
+    let mut session = start_session()?;
+    let _ = session.take_frame_update();
+    let frame = session.latest_frame().ok_or("initial frame missing")?;
+    let expected = frame.generation + 2;
+    let original = frame.pixels.clone();
+    // 内部の更新が先に完了した状態で、公開フレームの同期を要求する。
+    session
+        .interactive
+        .as_mut()
+        .ok_or("interactive session missing")?
+        .refresh_frame()
+        .map_err(|error| error.to_string())?;
+
+    session.refresh_frame().map_err(|error| error.to_string())?;
+
+    let replacement = session.take_frame_update().ok_or("replacement missing")?;
+    assert_eq!(replacement.generation, expected);
+    assert!(replacement.pixels == original);
+    assert_eq!(
+        session.latest_scroll_metrics().map(|m| m.generation),
+        Some(expected)
+    );
+    assert!(session.take_frame_update().is_none());
+    Ok(())
+}
+
+#[test]
 fn refresh_repopulates_an_absent_public_frame() -> Result<(), String> {
     let mut session = start_session()?;
     session.latest_frame = None;

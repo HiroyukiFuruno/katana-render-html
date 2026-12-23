@@ -1,6 +1,8 @@
 """Keep visual, interaction and release preflight checks on the required path."""
 from __future__ import annotations
 
+import json
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -8,6 +10,31 @@ from html_workflow_test_support import action, layout
 
 
 class OwnerWorkflowTest(unittest.TestCase):
+    def test_composite_steps_use_supported_action_fields(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        paths = sorted((root / ".github/actions").glob("*/action.yml"))
+        self.assertIn(root / ".github/actions/html-visual/action.yml", paths)
+        # workflow用の部分パーサーでは未知のキーが落ちるため、Action宣言の全項目を読む。
+        read_actions = """
+            const actions = await Promise.all(process.argv.slice(1).map(async path =>
+              Bun.YAML.parse(await Bun.file(path).text()).runs));
+            console.log(JSON.stringify(actions));
+        """
+        declarations = json.loads(subprocess.check_output(["bun", "-e", read_actions, *paths]))
+        for path, runs in zip(paths, declarations, strict=True):
+            self.assertEqual(runs["using"], "composite")
+            self.assertTrue(runs["steps"])
+            for step in runs["steps"]:
+                with self.subTest(action=path.parent.name, step=step.get("name", step.get("uses"))):
+                    common = {"name", "id", "if", "env", "continue-on-error"}
+                    self.assertNotEqual("run" in step, "uses" in step)
+                    if "run" in step:
+                        self.assertTrue(step["shell"])
+                        fields = {"run", "shell", "working-directory"}
+                    else:
+                        fields = {"uses", "with"}
+                    self.assertEqual(set(step) - common - fields, set())
+
     def test_owner_visual_fidelity_and_interaction_are_required_by_preflight(self) -> None:
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github/workflows/html-native.yml").read_text(encoding="utf8")
@@ -26,8 +53,8 @@ class OwnerWorkflowTest(unittest.TestCase):
         interactions = by_name["Compare HTML interactions against Chrome"]
         self.assertEqual(dependencies["run"], "cargo fetch --locked")
         self.assertEqual(scripts["run"], "just html-validation-script-tests")
-        self.assertEqual(fidelity["run"], "just html-release-fidelity-check")
-        self.assertEqual(interactions["run"], "just html-interaction-check")
+        self.assertEqual(fidelity["run"], "timeout --kill-after=10s 35m just html-release-fidelity-check")
+        self.assertEqual(interactions["run"], "timeout --kill-after=10s 15m just html-interaction-check")
         self.assertLess(steps.index(dependencies), steps.index(scripts))
         self.assertLess(steps.index(scripts), steps.index(probe))
         self.assertLess(steps.index(probe), steps.index(fidelity))

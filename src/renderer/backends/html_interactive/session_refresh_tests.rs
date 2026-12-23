@@ -58,6 +58,48 @@ fn unchanged_refresh_keeps_pixels_scroll_axes_and_hover_target() -> Result<(), S
 }
 
 #[test]
+fn changing_clipped_content_repaints_the_existing_backing() -> Result<(), String> {
+    let source = HtmlBrowserSource::new(
+        r##"<body style="margin:0"><svg xmlns="http://www.w3.org/2000/svg" width="80" height="40">
+        <defs><clipPath id="left" clipPathUnits="objectBoundingBox">
+          <rect width="0.5" height="1"/>
+        </clipPath></defs>
+        <g clip-path="url(#left)"><rect id="tile" width="80" height="40" fill="#246"/></g>
+        <svg x="10" y="10" width="20" height="20" transform="translate(3 2) rotate(5 20 20)">
+          <rect width="20" height="20" fill="#e0e0e0" style="mix-blend-mode:multiply"/>
+        </svg>
+        </svg><script>window.ready = true;</script></body>"##,
+        "https://example.test/refresh-clip.html",
+    )
+    .map_err(test_error)?;
+    let viewport = HtmlBrowserViewport::new(160, 120, 1.0).map_err(test_error)?;
+    let mut session = HtmlInteractiveSession::start(source, viewport).map_err(test_error)?;
+    let mut frame = session.take_frame().ok_or("initial frame missing")?;
+    let address = frame.pixels.as_ptr();
+    let generation = frame.generation;
+    let before = frame.pixels.clone();
+    session.runtime.observe_feature_state(
+        "(document.getElementById('tile').setAttribute('fill','#d24'), true)",
+    )?;
+    let layout = session.layout().map_err(test_error)?;
+    assert!(layout.svg.contains(r#"clipPathUnits="objectBoundingBox""#));
+    assert!(layout.svg.contains("mix-blend-mode:multiply"));
+    assert!(
+        session
+            .refresh_preserving_frame(&mut frame)
+            .map_err(test_error)?
+    );
+    assert_eq!(frame.generation, generation + 1);
+    assert_eq!(frame.pixels.as_ptr(), address);
+    assert!(frame.pixels != before);
+    let (pixels, remainder) = frame.pixels.as_chunks::<4>();
+    assert!(remainder.is_empty());
+    assert!(pixels.contains(&[221, 34, 68, 255]));
+    assert!(session.take_frame().is_none());
+    Ok(())
+}
+
+#[test]
 fn changed_dom_invalidates_pixels_before_the_next_stable_refresh() -> Result<(), String> {
     let mut session = session()?;
     let mut frame = session.take_frame().ok_or("initial frame missing")?;

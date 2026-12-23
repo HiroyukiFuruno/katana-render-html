@@ -14,18 +14,21 @@ fn ink_indices(rgba: &[u8]) -> impl Iterator<Item = usize> + '_ {
 
 const FRAME_WIDTH: usize = 160;
 const LEFT: usize = 32;
+const TOP: usize = 32;
+const CHILD_HEIGHT: usize = 100;
 
 fn ink_pixels(
     mode: &str,
     overflow: &str,
     width: usize,
     line_height: Option<usize>,
+    inset: usize,
 ) -> TestResult<Vec<usize>> {
     let leading = line_height.map_or_else(String::new, |px| format!(";line-height:{px}px"));
     let html = format!(
         r#"<!doctype html><meta charset="utf-8">
-        <body style="margin:{LEFT}px"><div style="writing-mode:{mode};height:100px"><p
-        style="margin:0;width:{width}px;overflow:{overflow}{leading}">漢字</p></div></body>"#
+        <body style="margin:{TOP}px {LEFT}px"><div style="writing-mode:{mode};height:{CHILD_HEIGHT}px"><p
+        style="margin:0;width:{width}px;overflow:{overflow};padding-top:{inset}px{leading}">漢字</p></div></body>"#
     );
     let source = HtmlBrowserSource::new(html, "https://example.test/block-overflow")?;
     let mut session = HtmlRuntime.open(
@@ -38,18 +41,38 @@ fn ink_pixels(
     Ok(pixels)
 }
 
-fn inside_child(pixel: usize, width: usize) -> bool {
+fn inside_column(pixel: usize, width: usize) -> bool {
     (LEFT..LEFT + width).contains(&(pixel % FRAME_WIDTH))
+}
+
+fn inside_vertical_child(pixel: usize, width: usize) -> bool {
+    inside_column(pixel, width) && (TOP..TOP + CHILD_HEIGHT).contains(&(pixel / FRAME_WIDTH))
+}
+
+#[test]
+fn vertical_clip_excludes_overhang_only_outside_the_padding_box() {
+    for x in [70, 73] {
+        assert!(!inside_vertical_child((TOP - 1) * FRAME_WIDTH + x, 48));
+        assert!(inside_vertical_child(TOP * FRAME_WIDTH + x, 48));
+        assert!(inside_vertical_child(
+            (TOP + CHILD_HEIGHT - 1) * FRAME_WIDTH + x,
+            48
+        ));
+        assert!(!inside_vertical_child(
+            (TOP + CHILD_HEIGHT) * FRAME_WIDTH + x,
+            48
+        ));
+    }
 }
 
 #[test]
 fn child_clips_only_its_own_overflow_in_each_writing_mode() -> TestResult {
     for mode in ["vertical-rl", "vertical-lr", "horizontal-tb"] {
-        let visible = ink_pixels(mode, "visible", 10, None)?;
-        let clipped = ink_pixels(mode, "hidden", 10, None)?;
+        let visible = ink_pixels(mode, "visible", 10, None, 0)?;
+        let clipped = ink_pixels(mode, "hidden", 10, None, 0)?;
         assert!(!clipped.is_empty(), "{mode} lost the entire text");
-        assert!(clipped.iter().all(|&i| inside_child(i, 10)), "{mode}");
-        assert!(visible.iter().any(|&i| !inside_child(i, 10)), "{mode}");
+        assert!(clipped.iter().all(|&i| inside_column(i, 10)), "{mode}");
+        assert!(visible.iter().any(|&i| !inside_column(i, 10)), "{mode}");
         assert!(clipped.len() < visible.len(), "{mode}");
     }
     Ok(())
@@ -59,8 +82,8 @@ fn child_clips_only_its_own_overflow_in_each_writing_mode() -> TestResult {
 fn wide_vertical_child_keeps_visible_glyphs_when_clipping_is_enabled() -> TestResult {
     for mode in ["vertical-rl", "vertical-lr"] {
         for line_height in [None, Some(24)] {
-            let visible = ink_pixels(mode, "visible", 48, line_height)?;
-            let clipped = ink_pixels(mode, "hidden", 48, line_height)?;
+            let visible = ink_pixels(mode, "visible", 48, line_height, 0)?;
+            let clipped = ink_pixels(mode, "hidden", 48, line_height, 0)?;
             assert!(!clipped.is_empty(), "{mode} lost the entire text");
             let midpoint = LEFT + 24;
             if mode == "vertical-rl" {
@@ -68,18 +91,22 @@ fn wide_vertical_child_keeps_visible_glyphs_when_clipping_is_enabled() -> TestRe
             } else {
                 assert!(visible.iter().all(|i| i % FRAME_WIDTH < midpoint));
             }
-            // 通常の行高では書体によって字形が枠をまたぐ。枠内の全画素を縦横とも照合する。
-            if line_height.is_none() {
-                let inside: Vec<_> = visible
-                    .into_iter()
-                    .filter(|&i| inside_child(i, 48))
-                    .collect();
-                assert_eq!(clipped, inside, "{mode}");
-            } else {
-                assert!(visible.iter().all(|&i| inside_child(i, 48)), "{mode}");
-                assert_eq!(clipped, visible, "{mode}");
+            if line_height.is_some() {
+                assert!(visible.iter().all(|&i| inside_column(i, 48)), "{mode}");
             }
+            // 縦書きの行高は列間隔。どちらの行高でも字形が上端をまたぐ書体がある。
+            let inside: Vec<_> = visible
+                .into_iter()
+                .filter(|&i| inside_vertical_child(i, 48))
+                .collect();
+            assert_eq!(clipped, inside, "{mode} {line_height:?}");
         }
+        // 字形全体が収まる入力では枠外の除外をせず、全画素の一致も保証する。
+        let visible = ink_pixels(mode, "visible", 48, Some(24), 8)?;
+        let clipped = ink_pixels(mode, "hidden", 48, Some(24), 8)?;
+        assert!(!visible.is_empty());
+        assert!(visible.iter().all(|&i| inside_vertical_child(i, 48)));
+        assert_eq!(clipped, visible, "{mode}");
     }
     Ok(())
 }

@@ -97,14 +97,20 @@ impl CssStyle {
     pub(super) fn resolve_control_font(&mut self, tag: Option<&str>) {
         // 部品専用の計測候補を子要素へ継承させない。
         self.font_context.control_fallback =
-            if matches!(tag, Some("button" | "input" | "select" | "textarea"))
-                && self.uses_arial()
-                && SvgRasterizeOps::html_control_arial_family() == "Arial"
+            if matches!(tag, Some("button" | "input" | "select" | "textarea")) && self.uses_arial()
             {
-                self.control_arial_family()
+                self.control_metric_fallback(SvgRasterizeOps::html_control_arial_family())
             } else {
                 None
             };
+    }
+
+    fn control_metric_fallback(&self, platform_family: &str) -> Option<Arc<str>> {
+        // 汎用書体を含む環境では描画用の候補列がすでに言語別に解決されている。
+        if platform_family != "Arial" {
+            return None;
+        }
+        self.control_arial_family()
     }
 
     pub(in super::super) fn localize_control_arial(&mut self) {

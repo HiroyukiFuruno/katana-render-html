@@ -2,6 +2,11 @@ name: HTML native coverage
 
 on:
   workflow_dispatch:
+    inputs:
+      rendering_regressions:
+        description: Check Windows clipping and Linux Chrome rendering before local measurement
+        type: boolean
+        default: false
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
@@ -16,6 +21,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 長時間のMac計測前に、他のOSでしか再現できない失敗を切り分ける。
+  windows-clipping:
+    if: github.event_name == 'workflow_dispatch' && inputs.rendering_regressions
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: '1.100.1'
+      - name: Verify clipping on the original Windows test target
+        shell: pwsh
+        run: |
+          $result = cargo test --locked --all-features --test html_consumer html_block_overflow:: -- --test-threads=1
+          $code = $LASTEXITCODE
+          $result
+          if ($code -ne 0) { exit $code }
+          $case = 'html_block_overflow::wide_vertical_child_keeps_visible_glyphs_when_clipping_is_enabled'
+          if ($result -notcontains "test $case ... ok") { throw "Missing successful regression case $case" }
+
+  linux-rendering:
+    if: github.event_name == 'workflow_dispatch' && inputs.rendering_regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+      TEST_THREADS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/html-visual
+
   coverage:
     name: HTML native coverage (Linux x64)
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
