@@ -125,8 +125,9 @@ jobs:
             --user-config-file "$GITHUB_WORKSPACE/node_modules/katana-render-validation/scripts/release/nextest-local-user.toml" \
             --test-threads="$TEST_THREADS" \
             -E "(binary(=html_consumer) & test(=$clipping)) | (kind(lib) & test(=$positioned))" 2>&1 | tee "$report"
+          # 色付き出力ではモジュール名と関数名の間にも制御文字が入る。
           for case_name in "$clipping" "$positioned"; do
-            grep -F 'PASS' "$report" | grep -F "$case_name"
+            sed -E $'s/\033\\[[0-9;]*m//g' "$report" | grep -F 'PASS' | grep -F "$case_name"
           done
       - name: Run HTML owner native coverage
         id: coverage-report
