@@ -35,6 +35,7 @@ pub(in crate::renderer::backends) struct HtmlInteractiveSession {
 pub(in crate::renderer::backends) struct HtmlInteractiveSessionState {
     pub(super) generation: u64,
     pub(super) latest_frame: Option<HtmlBrowserFrame>,
+    pub(super) last_raster: Option<super::raster_identity::RasterIdentity>,
     pub(super) latest_scroll_metrics: Option<HtmlBrowserScrollMetrics>,
     pub(super) hit_targets: Vec<HitTarget>,
     pub(super) element_boxes: Vec<ElementBox>,

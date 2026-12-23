@@ -46,6 +46,7 @@ mod layout_vertical_inline;
 #[cfg(test)]
 mod layout_vertical_inset_clip_tests;
 mod layout_viewport_overflow;
+mod raster_identity;
 mod session;
 mod session_geometry;
 mod session_render;

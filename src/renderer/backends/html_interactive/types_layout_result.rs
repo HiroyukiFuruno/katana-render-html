@@ -7,7 +7,7 @@ pub(in crate::renderer::backends::html_interactive) struct LayoutResult {
     pub(in crate::renderer::backends::html_interactive) generated_clip_provenance:
         crate::markdown::svg_rasterize::GeneratedClipProvenance,
     pub(in crate::renderer::backends::html_interactive) generated_html_text_provenance:
-        crate::markdown::svg_rasterize::GeneratedHtmlTextProvenance,
+        super::super::raster_identity::GeneratedText,
     pub(in crate::renderer::backends::html_interactive) hit_targets: Vec<HitTarget>,
     pub(in crate::renderer::backends::html_interactive) element_boxes: Vec<ElementBox>,
     pub(in crate::renderer::backends::html_interactive) anchor_positions: HashMap<String, f32>,

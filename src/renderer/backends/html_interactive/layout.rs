@@ -6,10 +6,9 @@ use super::layout_measurement_cache::FlowMeasurementCache;
 #[path = "layout_deferred_paint.rs"]
 mod deferred;
 use super::layout_viewport_overflow::HtmlViewportOverflowPolicy;
+use super::raster_identity::GeneratedText;
 use super::types::{ElementBox, HitTarget, LayoutResult};
-use crate::markdown::svg_rasterize::{
-    GeneratedClip, GeneratedClipProvenance, GeneratedHtmlTextProvenance,
-};
+use crate::markdown::svg_rasterize::{GeneratedClip, GeneratedClipProvenance};
 pub(super) use deferred::{DeferredAxisClip, DeferredPaint, StackingPaintContext};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -33,7 +32,7 @@ pub(super) struct HtmlLayoutRenderer {
     pub(super) vertical_inline_limit: Option<f32>,
     pub(super) next_clip_id: u64,
     pub(super) generated_clip_provenance: GeneratedClipProvenance,
-    pub(super) generated_html_text_provenance: GeneratedHtmlTextProvenance,
+    pub(super) generated_html_text_provenance: GeneratedText,
     pub(super) next_gradient_id: u64,
     pub(super) ownership: LayoutOwnership,
     pub(super) clickable_nodes: std::collections::HashSet<u64>,
