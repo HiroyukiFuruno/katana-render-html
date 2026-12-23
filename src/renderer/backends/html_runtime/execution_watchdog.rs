@@ -95,7 +95,16 @@ impl Drop for JoinOnDrop {
 
 #[cfg(test)]
 #[test]
-fn disconnected_idle_worker_still_runs_the_watchdog() -> Result<(), HtmlRuntimeError> {
+fn missing_watchdog_handle_cannot_report_success() {
+    assert!(matches!(
+        JoinOnDrop(None).finish(),
+        Err(HtmlRuntimeError::ExecutionTimeout)
+    ));
+}
+
+#[cfg(test)]
+#[test]
+fn disconnected_idle_worker_still_runs_the_watchdog() {
     let batch = Rc::new(Batch::default());
     let mut worker = Worker::new();
     let (disconnected, receiver) = mpsc::channel();
@@ -103,10 +112,9 @@ fn disconnected_idle_worker_still_runs_the_watchdog() -> Result<(), HtmlRuntimeE
     worker.jobs = disconnected;
     batch.idle.set(Some(worker));
     let (started, check) = mpsc::channel();
-    Timer::start(Some(batch), move || {
+    let timer = Timer::start(Some(batch), move || {
         let _ = started.send(());
-    })
-    .finish()?;
+    });
+    assert!(timer.finish().is_ok());
     assert_eq!(check.try_recv(), Ok(()));
-    Ok(())
 }
