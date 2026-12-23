@@ -104,17 +104,27 @@ fn missing_watchdog_handle_cannot_report_success() {
 
 #[cfg(test)]
 #[test]
-fn disconnected_idle_worker_still_runs_the_watchdog() {
-    let batch = Rc::new(Batch::default());
+fn watchdog_runs_once_with_or_without_a_usable_worker() {
+    let broken = Rc::new(Batch::default());
     let mut worker = Worker::new();
     let (disconnected, receiver) = mpsc::channel();
     drop(receiver);
     worker.jobs = disconnected;
-    batch.idle.set(Some(worker));
-    let (started, check) = mpsc::channel();
-    let timer = Timer::start(Some(batch), move || {
-        let _ = started.send(());
-    });
-    assert!(timer.finish().is_ok());
-    assert_eq!(check.try_recv(), Ok(()));
+    broken.idle.set(Some(worker));
+    let healthy = Rc::new(Batch::default());
+    for (batch, leased) in [
+        (None, false),
+        (Some(healthy.clone()), true),
+        (Some(healthy), true),
+        (Some(broken), false),
+    ] {
+        let (started, check) = mpsc::channel();
+        let timer = Timer::start(batch, move || {
+            let _ = started.send(());
+        });
+        assert_eq!(matches!(timer, Timer::Leased(..)), leased);
+        assert_eq!(timer.finish(), Ok(()));
+        assert_eq!(check.try_recv(), Ok(()));
+        assert!(check.try_recv().is_err());
+    }
 }
