@@ -76,33 +76,35 @@ impl CssStyle {
                 (ascent + descent).round()
             });
         /* WHY: 入力欄の編集行は内部で配置し、親の行高は入力の有無にかかわらず周囲の文字から求める。 */
-        let base = if has_inline_text_control {
+        let atomic_base = if has_inline_text_control {
             measured
         } else {
             self.line_height
         };
-        self.line_height = Self::inline_line_box_height(children, self, base).unwrap_or(measured);
+        self.line_height =
+            Self::inline_line_box_height(children, self, measured, atomic_base).unwrap_or(measured);
     }
 
     fn inline_line_box_height(
         children: &[super::super::super::html_document::HtmlDocumentNode],
         inherited: &Self,
-        base: f32,
+        text_height: f32,
+        atomic_base: f32,
     ) -> Option<f32> {
-        let mut line_height = base;
-        let mut has_inline_item = false;
-        for child in children {
-            if let Some(item_height) = Self::inline_item_height(child, inherited) {
-                has_inline_item = true;
-                line_height = line_height.max(item_height);
-            }
-        }
-        has_inline_item.then_some(line_height)
+        // 通常の文字列では親の前の行高を下限にせず、実際の書体で行を組む。
+        children
+            .iter()
+            .filter_map(|child| {
+                Self::inline_item_height(child, inherited, text_height, atomic_base)
+            })
+            .reduce(f32::max)
     }
 
     fn inline_item_height(
         child: &super::super::super::html_document::HtmlDocumentNode,
         inherited: &Self,
+        text_height: f32,
+        atomic_base: f32,
     ) -> Option<f32> {
         let super::super::super::html_document::HtmlDocumentNode::Element {
             tag,
@@ -121,16 +123,17 @@ impl CssStyle {
             return None;
         }
         if tag != "input"
-            && Self::inherits_plain_inline_metrics(&control, inherited)
+            && control.is_plain_inherited_inline(inherited)
             && !control.has_inline_metric_change(children)
         {
             return None;
         }
-        Self::inline_element_height(tag, children, control)
-    }
-
-    fn inherits_plain_inline_metrics(control: &Self, inherited: &Self) -> bool {
-        control.is_plain_inherited_inline(inherited)
+        let base = if tag == "input" || control.inline_atomic {
+            atomic_base
+        } else {
+            text_height
+        };
+        Self::inline_element_height(tag, children, control).map(|height| height.max(base))
     }
 
     fn inline_element_height(
@@ -144,9 +147,13 @@ impl CssStyle {
         let measured = control
             .line_metrics(&super::super::document::node_text(children))
             .map(|(ascent, descent)| (ascent + descent).round());
-        Self::inline_line_box_height(children, &control, control.line_height)
-            .map(|nested| nested.max(measured.unwrap_or(0.0)))
-            .or(measured)
+        Self::inline_line_box_height(
+            children,
+            &control,
+            measured.unwrap_or(0.0),
+            control.line_height,
+        )
+        .or(measured)
     }
 
     fn input_outer_height(style: &Self) -> f32 {
