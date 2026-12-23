@@ -7,10 +7,6 @@ on:
         description: Check Windows clipping and Linux Chrome rendering before local measurement
         type: boolean
         default: false
-      svg_revision:
-        description: Optional SVG release branch SHA for a separate Linux comparison
-        type: string
-        default: ''
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
@@ -59,57 +55,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/html-visual
-      - name: Compare the same table with an SVG release candidate
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.svg_revision != '' }}
-        env:
-          SVG_REVISION: ${{ inputs.svg_revision }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$SVG_REVISION" =~ ^[0-9a-f]{40}$ ]]
-          url=https://github.com/HiroyukiFuruno/katana-svg-engine.git
-          git ls-remote --heads "$url" 'refs/heads/release/*' |
-            awk -v sha="$SVG_REVISION" '$1 == sha { found=1 } END { exit !found }'
-          work="$(mktemp -d "$RUNNER_TEMP/svg-comparison.XXXXXXXX")"
-          git init -q "$work/svg"
-          git -C "$work/svg" fetch --no-tags --depth=1 "$url" "$SVG_REVISION"
-          git -C "$work/svg" switch --detach FETCH_HEAD
-          test "$(git -C "$work/svg" rev-parse HEAD)" = "$SVG_REVISION"
-          # 比較専用の依存解決は一時ディレクトリに閉じ、正式検査の結果を上書きしない。
-          mkdir "$work/html"
-          git archive HEAD Cargo.toml Cargo.lock src examples tests | tar -x -C "$work/html"
-          fc-match system-ui
-          fc-match ':scalable=true:charset=3042 30a2 4e00'
-          fc-match ':scalable=true:charset=3042 30a2 4e00:weight=bold'
-          (
-            cd "$work/html"
-            export CARGO_TARGET_DIR="$work/target"
-            export RUSTFLAGS="${RUSTFLAGS:--D warnings}" CARGO_BUILD_JOBS="${JOBS:-2}"
-            export __CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT=1
-            config="patch.crates-io.katana-svg-engine.path='$work/svg'"
-            cargo --config "$config" update -p katana-svg-engine
-            cargo --config "$config" tree --locked -p katana-svg-engine --depth 0 | grep -F "($work/svg)"
-            cargo --config "$config" build --release --locked -p katana-render-html --example html_fidelity_probe
-          )
-          git diff --exit-code HEAD -- Cargo.toml Cargo.lock
-          test -f "$work/target/release/examples/html_fidelity_probe"
-          status=0
-          bun scripts/html/fidelity-suite.ts \
-            --binary "$work/target/release/examples/html_fidelity_probe" \
-            --input tests/fixtures/html/aspects/table.html --viewport 620x900 \
-            --phase final --min-score 99 --output "$RUNNER_TEMP/svg-table" || status=$?
-          for sample in 0 bottom; do
-            image="table-620x900-scroll-$sample/chrome.png"
-            cmp "$RUNNER_TEMP"/html-final-table.*/"$image" "$RUNNER_TEMP/svg-table/$image"
-          done
-          exit "$status"
-      - name: Preserve separate candidate evidence
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.svg_revision != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: svg-table-diagnostic
-          path: ${{ runner.temp }}/svg-table
-          if-no-files-found: error
 
   coverage:
     name: HTML native coverage (Linux x64)
