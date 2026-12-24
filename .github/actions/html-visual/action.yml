@@ -47,6 +47,62 @@ runs:
     - name: Install Google Chrome for independent HTML reference
       shell: bash
       run: bunx playwright install --with-deps chrome chromium
+    - name: Check Linux fonts installed by Playwright
+      shell: bash
+      run: |
+        set -euo pipefail
+        # HTML #27。Playwrightが追加する当該ファイルだけで縦・書の縦送りが0になる。
+        font=/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
+        broken=79c18ebe7b811951e8311bad7103ebeae8c337ed9988ea69e8a78a66cfe029b9
+        if [[ -f "$font" ]]; then
+          observed="$(sha256sum "$font")"
+          echo "$observed"
+          if [[ "${observed%% *}" == "$broken" ]]; then
+            config="$(mktemp "$RUNNER_TEMP/html-fontconfig.XXXXXXXX")"
+            cat > "$config" <<XML
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+        <fontconfig>
+          <include>/etc/fonts/fonts.conf</include>
+          <selectfont><rejectfont><glob>$font</glob></rejectfont></selectfont>
+        </fontconfig>
+        XML
+            export FONTCONFIG_FILE="$config"
+            echo "FONTCONFIG_FILE=$config" >> "$GITHUB_ENV"
+            listed="$(fc-list --format '%{file}\n')"
+            if grep -Fxq "$font" <<< "$listed"; then exit 1; fi
+          fi
+        fi
+        fc-match ':scalable=true:charset=3042 30a2 4e00'
+    - name: Check vertical glyph positions in the Chrome reference
+      shell: bash
+      run: |
+        node --input-type=module <<'JS'
+        import { chromium } from "playwright";
+        import { pathToFileURL } from "node:url";
+        const browser = await chromium.launch({ channel: "chrome", headless: true });
+        try {
+          const page = await browser.newPage({ viewport: { width: 620, height: 900 } });
+          await page.goto(pathToFileURL("tests/fixtures/html/aspects/typography.html").href);
+          const positions = await page.locator(".vertical").evaluate(async (paragraph) => {
+            await document.fonts.ready;
+            const text = paragraph.firstChild;
+            if (text?.textContent !== "縦書き") throw new Error("unexpected vertical sample");
+            return [0, 1, 2].map(i => {
+              const range = document.createRange();
+              range.setStart(text, i);
+              range.setEnd(text, i + 1);
+              return range.getBoundingClientRect().y;
+            });
+          });
+          console.log("vertical origins", positions);
+          if (!positions.slice(1).every((y, i) => y > positions[i])) {
+            throw new Error("overlapping vertical reference glyphs");
+          }
+        } finally {
+          await browser.close();
+        }
+        JS
     - name: Install pinned ImageMagick for HTML comparison
       env:
         IMAGEMAGICK_DIR: ${{ runner.temp }}/imagemagick

@@ -51,6 +51,11 @@ impl TableColumnWidths {
             }
             return enforce_minimum_widths(preferred, minimums, available);
         }
+        if percentages_only
+            && let Some(columns) = percentage::with_room(&widths, &minimums, available)
+        {
+            return columns;
+        }
         if declared_widths_need_remainder(&widths, &preferred, available) {
             return fill_undersubscribed_declared_widths(&widths, &minimums, available);
         }

@@ -10,6 +10,28 @@ from html_workflow_test_support import action, layout
 
 
 class OwnerWorkflowTest(unittest.TestCase):
+    def test_linux_reference_checks_font_advance_before_comparison(self) -> None:
+        # 複数行のシェル本体まで照合するため、実際のYAMLを展開する。
+        path = Path(__file__).resolve().parents[2] / ".github/actions/html-visual/action.yml"
+        parse = "console.log(JSON.stringify(Bun.YAML.parse(await Bun.file(process.argv[1]).text()).runs.steps))"
+        steps = json.loads(subprocess.check_output(["bun", "-e", parse, path]))
+        by_name = {step.get("name"): step for step in steps}
+        browser = by_name["Install Google Chrome for independent HTML reference"]
+        fonts = by_name["Check Linux fonts installed by Playwright"]
+        advance = by_name["Check vertical glyph positions in the Chrome reference"]
+        comparison = by_name["Verify the final table comparison before the catalog"]
+        self.assertLess(steps.index(browser), steps.index(fonts))
+        self.assertLess(steps.index(fonts), steps.index(advance))
+        self.assertLess(steps.index(advance), steps.index(comparison))
+        for step in (fonts, advance):
+            self.assertNotIn("if", step)
+            self.assertNotIn("continue-on-error", step)
+        self.assertIn('sha256sum "$font"', fonts["run"])
+        self.assertIn('"${observed%% *}" == "$broken"', fonts["run"])
+        self.assertIn('echo "FONTCONFIG_FILE=$config" >> "$GITHUB_ENV"', fonts["run"])
+        self.assertIn('tests/fixtures/html/aspects/typography.html', advance["run"])
+        self.assertIn("y > positions[i]", advance["run"])
+
     def test_composite_steps_use_supported_action_fields(self) -> None:
         root = Path(__file__).resolve().parents[2]
         paths = sorted((root / ".github/actions").glob("*/action.yml"))

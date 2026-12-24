@@ -5,6 +5,9 @@ use super::super::style::CssStyle;
 use super::InlineMeasurement;
 use taffy::style::{AlignItems, AlignItemsKeyword, Display};
 
+#[path = "layout_inline_control_metrics.rs"]
+mod controls;
+
 pub(super) struct AtomicLineMetrics {
     pub(super) width: f32,
     pub(super) height: f32,
@@ -34,7 +37,8 @@ pub(super) fn inline_box_metrics(
             baseline: height,
         });
     }
-    inline_flex_metrics(node, inherited, available)
+    controls::measure(node, inherited, available)
+        .or_else(|| inline_flex_metrics(node, inherited, available))
 }
 
 pub(super) fn inline_flex_metrics(

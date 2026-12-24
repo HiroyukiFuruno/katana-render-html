@@ -93,19 +93,17 @@ fn atomic_line_y(
     inline: &InlineFlowState,
     input: Option<&CssStyle>,
 ) -> f32 {
-    if let Some(height) = input.map(replaced_control_height) {
-        return inline.y + (inherited.line_height - height).max(0.0);
+    if let Some(metrics) = super::atomic_metrics::inline_box_metrics(node, inherited, inline.width)
+    {
+        let baseline = inline
+            .text_line_style(0, inherited)
+            .text_baseline_offset
+            .unwrap_or(metrics.baseline);
+        return inline.y + (baseline - metrics.baseline).max(0.0);
     }
-    super::atomic_metrics::inline_box_metrics(node, inherited, inline.width).map_or(
-        inline.y,
-        |metrics| {
-            let baseline = inline
-                .text_line_style(0, inherited)
-                .text_baseline_offset
-                .unwrap_or(metrics.baseline);
-            inline.y + (baseline - metrics.baseline).max(0.0)
-        },
-    )
+    input.map_or(inline.y, |style| {
+        inline.y + (inherited.line_height - replaced_control_height(style)).max(0.0)
+    })
 }
 
 fn input_style(node: &HtmlDocumentNode, inherited: &CssStyle) -> Option<CssStyle> {

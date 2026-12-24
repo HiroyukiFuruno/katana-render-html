@@ -1,5 +1,7 @@
 use html5ever::Attribute;
 
+#[path = "html_document_svg_flex_label.rs"]
+mod flex_label;
 #[path = "html_document_svg_serialize.rs"]
 mod serialize;
 pub(in crate::renderer::backends) use serialize::serialize_embedded_svg;
@@ -98,6 +100,9 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+#[path = "html_document_svg_conditional_tests.rs"]
+mod conditional_tests;
 #[cfg(test)]
 #[path = "html_document_svg_quoted_style_tests.rs"]
 mod quoted_style_tests;

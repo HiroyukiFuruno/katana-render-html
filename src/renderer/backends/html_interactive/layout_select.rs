@@ -112,7 +112,7 @@ fn select_width(
         .iter()
         .map(|(option, _)| text_width(option, style))
         .fold(0.0, f32::max)
-        + select_arrow_width(native_arrow)
+        + select_intrinsic_inset(native_arrow)
         + style.padding_left
         + style.padding_right
         + style.border_left_width()
@@ -122,6 +122,17 @@ fn select_width(
     } else {
         intrinsic
     }
+}
+
+fn select_intrinsic_inset(native_arrow: bool) -> f32 {
+    // Linux の Blink は矢印側の余白と、文字側の内部余白を別々に確保する。
+    // 著者指定の padding はその外側に加算し、明示幅や appearance:none には加えない。
+    let leading = if cfg!(target_os = "linux") && native_arrow {
+        SELECT_TEXT_PADDING
+    } else {
+        ZERO_LENGTH
+    };
+    leading + select_arrow_width(native_arrow)
 }
 
 fn select_height(style: &CssStyle, native_arrow: bool) -> f32 {

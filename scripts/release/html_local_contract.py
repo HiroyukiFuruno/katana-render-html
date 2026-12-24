@@ -23,7 +23,7 @@ OWNER_ACTIONS = {
     "html-performance-capture": "9ce0ebfc91b16775cff0720ec343a72384615145d256dfa1812b326087ddf098",
     "html-performance-setup": "a80b17abbeac784f0796b837322ec288458db974994a996cb671f6f5fd5c6687",
     "html-release-preflight": "de926213126d95397e1f3805bbb78b5e8fbeee0e43ed59672a1527c09cd711d1",
-    "html-visual": "8767eddad841fdf05e8df90112533b715c06437ad00a91c8978542c355d23c4d",
+    "html-visual": "226538fe3e7e74c3fd149baec322a193f5dcf8b96c9953d676daf6f97c45740f",
 }
 MARKER = "<!-- krr-local-html-performance:v1 -->"
 SCHEMA = "krr-local-html-performance-v2"

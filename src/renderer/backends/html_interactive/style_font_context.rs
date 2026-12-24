@@ -38,7 +38,17 @@ impl CssStyle {
     }
 
     pub(in super::super) fn line_metrics(&self, text: &str) -> Option<(f32, f32)> {
-        SvgRasterizeOps::html_line_metrics_for_style(text, self.line_metric_style(text))
+        let metrics =
+            SvgRasterizeOps::html_line_metrics_for_style(text, self.line_metric_style(text))?;
+        // CSS 2.2 §10.8.1。代替書体だけで描く行でも、親の基準書体の上下幅を確保する。
+        if self.normal_line_height
+            && !text.is_ascii()
+            && let Some((above, below)) =
+                SvgRasterizeOps::html_line_metrics_for_style(" ", self.raster_font_style())
+        {
+            return Some((metrics.0.max(above), metrics.1.max(below)));
+        }
+        Some(metrics)
     }
 
     pub(in super::super) fn line_metric_style(&self, text: &str) -> HtmlFontStyle<'_> {
@@ -142,6 +152,9 @@ impl CssStyle {
     }
 }
 
+#[cfg(test)]
+#[path = "style_line_strut_tests.rs"]
+mod strut_tests;
 #[cfg(test)]
 #[path = "style_font_context_tests.rs"]
 mod tests;
