@@ -17,6 +17,10 @@ impl HtmlLayoutRenderer {
         inline: &mut InlineFlowState,
     ) {
         let input = input_style(node, inherited);
+        let is_inline_image = matches!(
+            node,
+            HtmlDocumentNode::Element { tag, .. } if tag == "img"
+        );
         // 静的位置だけを渡し、保留中の空白や通常の行の幅・高さは消費しない。
         if input.as_ref().is_some_and(CssStyle::is_out_of_flow)
             || super::InlineMeasurement::is_positioned_image(node, inherited)
@@ -36,8 +40,7 @@ impl HtmlLayoutRenderer {
         let element_box_start = self.element_boxes.len();
         let atomic_y = atomic_line_y(node, inherited, inline, input.as_ref());
         // 画像の描画側は元の包含幅から割合指定を解決する。確定した画像幅を再度掛けない。
-        let layout_width = if matches!(node, HtmlDocumentNode::Element { tag, .. } if tag == "img")
-        {
+        let layout_width = if is_inline_image {
             containing_inline_size
         } else {
             inline_width
@@ -55,6 +58,12 @@ impl HtmlLayoutRenderer {
                 ),
                 containing_inline_size,
             ));
+        // 画像の下端は基準線なので、画像だけの行でも基準線の下にある領域を確保する。
+        if is_inline_image {
+            inline.bottom = inline
+                .bottom
+                .max(inline.y + inline.line_advance(1, inherited));
+        }
         self.record_inline_atomic_fragment(element_box_start);
         inline.cursor_x += inline_width;
         inline.has_items = true;

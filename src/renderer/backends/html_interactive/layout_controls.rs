@@ -1,8 +1,7 @@
-use super::constants::{CONTROL_HEIGHT, DISABLED_CONTROL_OPACITY, MIN_LAYOUT_WIDTH};
+use super::constants::{CONTROL_HEIGHT, MIN_LAYOUT_WIDTH};
 use super::control_style::{
     button_style, button_width, details_is_open, summary_height, visible_details_children,
 };
-use super::document::attribute;
 use super::layout::HtmlLayoutRenderer;
 use super::style::CssStyle;
 use super::types::{
@@ -122,8 +121,7 @@ fn button_dimensions(
     layout: LayoutContext<'_>,
 ) -> (f32, f32, f32, CssStyle) {
     let x = layout.x + layout.style.margin_left;
-    let (button_width, height, mut style) = button_size(element, layout.style, layout.width);
-    apply_disabled_button_style(&mut style, element.attributes);
+    let (button_width, height, style) = button_size(element, layout.style, layout.width);
     (x, button_width, height, style)
 }
 
@@ -164,14 +162,6 @@ fn button_height(
         + style.border_top_width()
         + style.border_bottom_width())
     .max(style.min_height)
-}
-
-fn apply_disabled_button_style(style: &mut CssStyle, attributes: &[(String, String)]) {
-    if attribute(attributes, "disabled").is_some() {
-        style.color = "#767676".to_string();
-        style.border = Some("#767676".to_string());
-        style.opacity = DISABLED_CONTROL_OPACITY;
-    }
 }
 
 fn summary_layout(layout: LayoutContext<'_>) -> ControlLayout<'_> {

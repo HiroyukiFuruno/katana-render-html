@@ -9,6 +9,7 @@ a { color: #0000ee; text-decoration: underline; }
 button, input, textarea { font-family: Arial; font-size: 13.333333px; font-weight: 400; color: #000000; line-height: normal; }
 select { font-family: Arial; font-size: 13.333333px; font-weight: 400; line-height: normal; }
 button { background: #efefef; border: 2px solid #767676; border-radius: 2px; padding: 1px 6px; text-align: center; }
+button:disabled { color: rgba(16, 16, 16, 0.3); }
 input, textarea { background: #ffffff; border: 2px solid #767676; border-radius: 2px; padding: 1px 2px; }
 b, strong { font-weight: 700; }
 em, i { font-style: italic; }

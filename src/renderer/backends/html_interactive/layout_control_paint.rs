@@ -1,5 +1,5 @@
 use super::super::html_document::HtmlDocumentNode;
-use super::document::node_text;
+use super::document::{attribute, node_text};
 use super::layout::HtmlLayoutRenderer;
 use super::style::CssStyle;
 use super::text_metrics::text_width;
@@ -33,6 +33,11 @@ impl HtmlLayoutRenderer {
             // 標準ボタンは寸法計算に両端2pxを使い、外周の1pxだけを塗る。
             frame = layout.style.clone();
             frame.border_width = 1.0;
+            // 無効時は標準の枠と面だけを淡くする。文字色と透明度はカスケードの結果を保つ。
+            if attribute(element.attributes, "disabled").is_some() {
+                frame.background = Some("#eeeeee".to_owned());
+                frame.border = Some("#d0d0d0".to_owned());
+            }
             &frame
         };
         self.paint_box(layout.x, layout.y, layout.width, layout.height, paint_style);
@@ -140,6 +145,9 @@ fn flex_center_axes(style: &CssStyle) -> Option<(bool, bool)> {
     })
 }
 
+#[cfg(test)]
+#[path = "layout_disabled_button_tests.rs"]
+mod disabled_tests;
 #[cfg(test)]
 #[path = "layout_control_paint_tests.rs"]
 mod tests;

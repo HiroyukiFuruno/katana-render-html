@@ -16,7 +16,6 @@ pub(super) const SELECT_ARROW_WIDTH: f32 = 16.0;
 pub(super) const SELECT_TEXT_PADDING: f32 = 4.0;
 pub(super) const SELECT_HEIGHT: f32 = 19.0;
 pub(super) const INPUT_TEXT_LEFT_PADDING: f32 = 9.0;
-pub(super) const DISABLED_CONTROL_OPACITY: f32 = 0.5;
 pub(super) const LIST_MARKER_WIDTH: f32 = 22.0;
 pub(super) const H1_FONT_SCALE: f32 = 2.0;
 pub(super) const H2_FONT_SCALE: f32 = 1.5;
