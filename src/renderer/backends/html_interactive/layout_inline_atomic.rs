@@ -1,7 +1,7 @@
 use super::super::super::html_document::HtmlDocumentNode;
 use super::super::constants::{INPUT_HEIGHT, LAYOUT_FLOAT_EPSILON};
 use super::super::layout::HtmlLayoutRenderer;
-use super::super::style::{CssPosition, CssStyle};
+use super::super::style::CssStyle;
 use super::super::types::{DetailsContext, LayoutContext};
 use super::render::whitespace::advance_pending_inline_space;
 use super::state::InlineFlowState;
@@ -17,10 +17,10 @@ impl HtmlLayoutRenderer {
         inline: &mut InlineFlowState,
     ) {
         let input = input_style(node, inherited);
-        // 絶対配置の入力欄は静的位置だけを参照し、通常の行の幅・高さを消費しない。
-        if input.as_ref().is_some_and(|style| {
-            matches!(style.position, CssPosition::Absolute | CssPosition::Fixed)
-        }) {
+        // 静的位置だけを渡し、保留中の空白や通常の行の幅・高さは消費しない。
+        if input.as_ref().is_some_and(CssStyle::is_out_of_flow)
+            || super::InlineMeasurement::is_positioned_image(node, inherited)
+        {
             self.render_node(
                 node,
                 inline.cursor_x,

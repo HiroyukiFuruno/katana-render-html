@@ -1,4 +1,4 @@
-use super::super::following::{InlineFollowing, is_hidden_inline_node};
+use super::super::following::{InlineFollowing, is_hidden_inline_node, skips_inline_metrics};
 use super::super::render::whitespace::normalized_inline_text;
 use super::super::{InlineFlowState, InlineMeasurement};
 use super::{CssStyle, HashSet, HtmlDocumentNode, InlineLineMetrics};
@@ -68,7 +68,7 @@ impl LinePlanBuilder {
         clickable: &HashSet<u64>,
         following: &InlineFollowing<'_>,
     ) -> bool {
-        if is_hidden_inline_node(node) {
+        if skips_inline_metrics(node, inherited) {
             return true;
         }
         if let HtmlDocumentNode::Text(text) = node {

@@ -25,7 +25,7 @@ pub(super) fn inline_box_metrics(
         && tag == "img"
     {
         let mut style = CssStyle::from_element(tag, attributes, inherited);
-        if !style.inline_block || style.display == Display::None {
+        if !style.inline_block || style.display == Display::None || style.is_out_of_flow() {
             return None;
         }
         style.resolve_margin_against_inline_size(available);

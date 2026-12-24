@@ -10,6 +10,11 @@ mod alignment;
 pub(in crate::renderer::backends::html_interactive) struct InlineMeasurement;
 
 impl InlineMeasurement {
+    pub(super) fn is_positioned_image(node: &HtmlDocumentNode, inherited: &CssStyle) -> bool {
+        matches!(node, HtmlDocumentNode::Element { tag, attributes, .. }
+            if tag == "img" && CssStyle::from_element(tag, attributes, inherited).is_out_of_flow())
+    }
+
     pub(in crate::renderer::backends::html_interactive) fn node_width(
         node: &HtmlDocumentNode,
         inherited: &CssStyle,
@@ -59,6 +64,10 @@ impl InlineMeasurement {
             }
         }
         if tag == "img" {
+            // None はブロック境界を表す。絶対・固定配置でも描画経路を保つ。
+            if style.is_out_of_flow() {
+                return Some(0.0);
+            }
             return super::super::layout_media::inline_image_dimensions(
                 attributes, &style, available,
             )

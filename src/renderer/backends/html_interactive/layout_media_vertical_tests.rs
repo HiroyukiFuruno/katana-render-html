@@ -1,15 +1,10 @@
-use super::test_support::{TestResult, capture_frame_pixels};
-use base64::Engine as _;
-use image::{ImageFormat, Rgba, RgbaImage};
-use std::io::Cursor;
+use super::test_support::{TestResult, capture_frame_pixels, solid_png};
 
 const INK: [u8; 4] = [31, 127, 191, 255];
 
 #[test]
 fn vertical_flow_paints_inline_images_in_both_directions() -> TestResult {
-    let mut encoded = Cursor::new(Vec::new());
-    RgbaImage::from_pixel(12, 12, Rgba(INK)).write_to(&mut encoded, ImageFormat::Png)?;
-    let data = base64::engine::general_purpose::STANDARD.encode(encoded.get_ref());
+    let data = solid_png(12, INK)?;
     let image = format!(r#"<img src="data:image/png;base64,{data}">"#);
     for direction in ["horizontal-tb", "vertical-rl", "vertical-lr"] {
         for content in [&image, &format!("<span>{image}</span>")] {

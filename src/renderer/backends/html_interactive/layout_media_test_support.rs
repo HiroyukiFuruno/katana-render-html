@@ -2,6 +2,16 @@ use xmltree::{Element, XMLNode};
 
 pub(super) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+pub(super) fn solid_png(size: u32, color: [u8; 4]) -> TestResult<String> {
+    use base64::Engine as _;
+    use image::{ImageFormat, Rgba, RgbaImage};
+    use std::io::Cursor;
+
+    let mut png = Cursor::new(Vec::new());
+    RgbaImage::from_pixel(size, size, Rgba(color)).write_to(&mut png, ImageFormat::Png)?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(png.get_ref()))
+}
+
 pub(super) fn find_svg(root: &Element) -> Option<&Element> {
     root.children.iter().find_map(|node| match node {
         XMLNode::Element(element) if element.name == "svg" => Some(element),

@@ -171,3 +171,7 @@ mod test_support;
 #[cfg(test)]
 #[path = "layout_media_vertical_tests.rs"]
 mod vertical_tests;
+
+#[cfg(test)]
+#[path = "layout_media_positioned_tests.rs"]
+mod positioned_tests;
