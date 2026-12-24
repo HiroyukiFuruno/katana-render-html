@@ -3,12 +3,37 @@ from __future__ import annotations
 import os
 from unittest.mock import patch
 
+import html_production_budget as production_budget
 import produce_html_performance_evidence as producer
 import verify_html_performance_evidence as gate
 from html_measurement_fixture_batch import BatchFixture
 
 
 class BudgetTest(BatchFixture):
+    def test_condition_deadline_extends_only_new_full_local_measurements(self) -> None:
+        initial = 3600.0
+        for completed, expected in ((0, initial), (27, initial), (28, initial + 50.0),
+                                    (83, initial + 2800.0), (84, initial + 2850.0)):
+            with self.subTest(completed=completed):
+                self.assertEqual(
+                    production_budget.condition_deadline(initial, completed=completed, full_local=True),
+                    expected,
+                )
+        self.assertIsNone(
+            production_budget.condition_deadline(None, completed=84, full_local=True)
+        )
+        self.assertEqual(
+            production_budget.condition_deadline(initial, completed=84, full_local=False),
+            initial,
+        )
+        deadline = production_budget.condition_deadline(initial, completed=84, full_local=True)
+        with (patch.object(production_budget.time, "monotonic", return_value=deadline),
+              self.assertRaises(production_budget.BatchBudgetExhausted)):
+            production_budget._require_batch_budget(deadline)
+        for completed in (-1, 85, True):
+            with self.subTest(invalid=completed), self.assertRaises(ValueError):
+                production_budget.condition_deadline(initial, completed=completed, full_local=True)
+
     def test_selected_condition_budget_boundaries(self) -> None:
         for count, seconds in ((0, 1200), (9, 1200), (10, 2400), (18, 2400),
                                (19, 3600), (27, 3600), (28, 3600), (57, 3600), (84, 3600)):

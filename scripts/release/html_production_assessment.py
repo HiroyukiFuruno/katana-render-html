@@ -26,7 +26,7 @@ from html_production_worker_types import ConditionWorkerCollection
 def record_condition(
     *, row: gate.JsonObject, collection: ConditionWorkerCollection,
     expected: ExpectedPerformance, folder: Path,
-    batch: PlannedBatch, completed: CompletedConditions,
+    batch: PlannedBatch, completed: CompletedConditions, batch_deadline: float | None,
 ) -> BaseException | None:
     plan_data = gate._object(row["plan"], "operation plan")
     plan_path = cast(Path, row["plan_path"])
@@ -62,7 +62,7 @@ def record_condition(
             environment_sha, batch.setup.baseline.lock, batch.setup.workspace.build_inputs.snapshot,
         )
         try:
-            _require_batch_budget(batch.setup.selection.batch_deadline)
+            _require_batch_budget(batch_deadline)
             retention_pin, retention_refs = retention_collection.collect(
                 folder, cast(gate.JsonObject, expected), binary=batch.artifacts.binaries["candidate"],
                 fixture=fixture, plan=plan_path, root=batch.setup.request.root, environment=worker_environment,

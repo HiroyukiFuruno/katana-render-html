@@ -56,6 +56,16 @@ class ReviewedObserverTest(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "unreviewed"):
                 host._method({**self.records, name: record})
 
+    def test_budget_loop_and_retention_must_share_the_reviewed_deadline(self) -> None:
+        previous = {
+            "budget": ("8799f66fe8e33293dc51ed5118293331a27a48fa6d1052dbdaeeb189a533f932", 1208),
+            "collect_conditions": ("97ccf6ac982d151032fad453db4559160de11bfbc1894b649b2140b890275b58", 8050),
+            "assessment": ("f50f24aea587e4aa094588219b52ba5fa87c5fe9d0b985a2510e37f80c859b28", 5699),
+        }
+        for name, record in previous.items():
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "unreviewed"):
+                host._method({**self.records, f"scripts/release/html_production_{name}.py": record})
+
     def test_aliased_files_and_source_directory_are_rejected(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()

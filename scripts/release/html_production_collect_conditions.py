@@ -6,7 +6,11 @@ from typing import cast
 
 import verify_html_performance_evidence as gate
 from html_production_assessment import record_condition
-from html_production_budget import _require_batch_budget
+from html_production_budget import (
+    _require_batch_budget,
+    condition_deadline,
+    full_local_catalog,
+)
 from html_production_completed import CompletedConditions
 from html_production_contracts import ExpectedPerformance
 from html_production_evidence_contract import BatchResult
@@ -30,7 +34,8 @@ def collect_conditions(
     batch: PlannedBatch,
 ) -> BatchResult:
     arms = batch.inputs.arms
-    batch_deadline = batch.setup.selection.batch_deadline
+    selection = batch.setup.selection
+    full_local = full_local_catalog(batch.setup.request, selection)
     batch_mode = batch.setup.selection.batch_mode
     binaries = batch.artifacts.binaries
     build_inputs = batch.setup.workspace.build_inputs
@@ -57,6 +62,9 @@ def collect_conditions(
                      _row_condition_id(measurement_rows[0]), "resume the interrupted condition first")
     policy = InterruptionPolicy(batch_mode, fixed_reference, fixed_epoch is not None)
     for row in measurement_rows:
+        # 中断前の試行を使った先頭の1条件には、今回の25試行分の時間を与えない。
+        fresh = max(0, len(completed.checkpoint_pins) - int(selection.prior_partial is not None))
+        batch_deadline = condition_deadline(selection.batch_deadline, completed=fresh, full_local=full_local)
         try:
             _require_batch_budget(batch_deadline)
         except BatchBudgetExhausted as error:
@@ -144,7 +152,7 @@ def collect_conditions(
         prior_partial = None
         retention_error = record_condition(
             row=row, collection=collection, expected=expected, folder=folder,
-            batch=batch, completed=completed,
+            batch=batch, completed=completed, batch_deadline=batch_deadline,
         )
         if retention_error is not None:
             batch_failure = retention_error
