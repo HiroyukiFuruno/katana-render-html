@@ -94,6 +94,7 @@ class CatalogClockTest(unittest.TestCase):
 
         def sample(**options: object) -> None:
             nonlocal clock
+            # 先行観測を利用できない場合でも完走できるかを検査する。
             clock += 50.0
 
         def save(*, completed: CompletedConditions, batch_deadline: float = 3600.0,
@@ -137,7 +138,7 @@ class CatalogClockTest(unittest.TestCase):
         self.assertEqual(self.run_clock(), 84)
 
     def test_stalled_collection_does_not_earn_time_for_the_remaining_catalog(self) -> None:
-        self.assertEqual(self.run_clock(stall_at=3650.0), 28)
+        self.assertEqual(self.run_clock(stall_at=3625.0), 28)
 
     def test_interrupted_first_condition_does_not_count_as_25_new_samples(self) -> None:
         self.assertEqual(self.run_clock(stall_at=3600.0, resume_partial=True), 28)

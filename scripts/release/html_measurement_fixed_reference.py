@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
 from unittest.mock import patch
 
 import html_performance_host_load as host_load
@@ -12,6 +13,40 @@ from html_performance_host_load_test_support import cpu_times
 
 
 class FixedReferenceTest(ConditionFixture):
+    def test_observation_overlap_keeps_all_25_workers_serial_and_rejects_a_busy_attempt(self) -> None:
+        candidate, binary, snapshot, arms, expected, row = self._condition_case()
+        observed: list[int] = []
+
+        def start() -> host_load.Probe:
+            return host_load.Probe(0.1, 1.0, 100.0, threading.get_ident(), cpu_times(10.0, 90.0))
+
+        def finish(probe: host_load.Probe) -> tuple[float, float, dict[str, float]]:
+            self.assertEqual(probe.thread_id, threading.get_ident())
+            observed.append(probe.thread_id)
+            if len(observed) == 1:
+                return 0.31, 1.0, cpu_times(31.0, 69.0)
+            return 0.1, 1.0, cpu_times(10.0, 90.0)
+
+        with (patch("time.monotonic", return_value=100.0),
+              patch.object(host_load, "start", side_effect=start) as prime,
+              patch.object(host_load, "finish", side_effect=finish),
+              patch("html_production_worker_observation._measurement_command",
+                    side_effect=self.command_result(closed=True)) as run):
+            result = producer._collect_condition_worker_pairs(
+                folder=self.root / "overlap", row=row, expected=expected,
+                fixture=self.fixture, plan_path=self.plan, width=800, height=600,
+                viewport=self.viewport, builds={"candidate": candidate},
+                binaries={"candidate": binary}, arms=arms, root=self.root,
+                lifecycle=self.logs, lock=self.plan, snapshot=snapshot,
+                environment_sha="e" * 64, frozen_reference_candidate=True, overlap_observations=True,
+            )
+        self.assertEqual([int(c.args[0][2]) for c in run.call_args_list], [0] + list(range(5)) * 5)
+        self.assertEqual(prime.call_count, 27)
+        self.assertEqual(len(observed), 26)
+        self.assertEqual(result.actual_phase_records, 150)
+        self.assertEqual(len(result.worker_attempt_pins), 26)
+        self.assertFalse(result.failures)
+
     def test_fixed_reference_runs_only_the_candidate_workers(self) -> None:
         candidate, binary, snapshot, arms, expected, row = self._condition_case()
         payload = self._worker_report_sample(expected)
@@ -32,16 +67,16 @@ class FixedReferenceTest(ConditionFixture):
 
     def test_same_binary_control_rejects_different_workers_before_collection(self) -> None:
         candidate, binary, snapshot, arms, expected, row = self._condition_case()
-        with patch("html_production_pairs.collect_worker_sample") as collect:
-            with self.assertRaisesRegex(ValueError, "same-binary diagnostic workers differ"):
-                producer._collect_condition_worker_pairs(
-                    folder=self.root / "control", row=row, expected=expected,
-                    fixture=self.fixture, plan_path=self.plan, width=800, height=600,
-                    viewport=self.viewport, builds={"baseline": self.build, "candidate": candidate},
-                    binaries={"baseline": self.binary, "candidate": binary}, arms=arms,
-                    root=self.root, lifecycle=self.logs, lock=self.plan, snapshot=snapshot,
-                    environment_sha="e" * 64, same_binary_control=True,
-                )
+        with (patch("html_production_pairs.collect_worker_sample") as collect,
+              self.assertRaisesRegex(ValueError, "same-binary diagnostic workers differ")):
+            producer._collect_condition_worker_pairs(
+                folder=self.root / "control", row=row, expected=expected,
+                fixture=self.fixture, plan_path=self.plan, width=800, height=600,
+                viewport=self.viewport, builds={"baseline": self.build, "candidate": candidate},
+                binaries={"baseline": self.binary, "candidate": binary}, arms=arms,
+                root=self.root, lifecycle=self.logs, lock=self.plan, snapshot=snapshot,
+                environment_sha="e" * 64, same_binary_control=True,
+            )
         collect.assert_not_called()
 
     def test_partial_baseline_failure_keeps_successful_samples_and_attempts(self) -> None:

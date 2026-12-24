@@ -53,7 +53,7 @@ def condition_deadline(initial: float | None, *, completed: int, full_local: boo
     gate.require(type(completed) is int and 0 <= completed <= _CATALOG_SIZE, "completed count differs")
     if initial is None or not full_local:
         return initial
-    # 初期の3枠を超えて今回完了した条件だけ、各試行で必須の事前・実行中の観測時間を除く。
-    # 追加の負荷待ちや失敗した試行は作業時間に含め、進捗が止まれば期限も動かさない。
+    # 初期の3枠を超えて今回完了した条件だけ、直列の試行ごとに実行中の必須観測時間を除く。
+    # 前の試行と重なる事前観測を二重に引かない。負荷待ちや失敗した試行も作業時間に含める。
     extra = max(0, completed - _PERIOD_LIMIT * _CONDITIONS_PER_PERIOD)
-    return initial + extra * memory_policy.SAMPLE_COUNT * 2 * host_load.INTERVAL_SECONDS
+    return initial + extra * memory_policy.SAMPLE_COUNT * host_load.INTERVAL_SECONDS

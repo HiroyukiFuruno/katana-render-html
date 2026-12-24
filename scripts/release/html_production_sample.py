@@ -10,6 +10,7 @@ from html_production_budget import _require_batch_budget
 from html_production_build_types import ArmBuildResult
 from html_production_interruption import WorkerHostLoadExhausted
 from html_production_limits import MAX_WORKER_ATTEMPTS
+from html_production_observation_windows import ObservationWindows
 from html_production_worker_files import worker_sample, write_exclusive
 from html_production_worker_observation import observe_worker_attempt
 
@@ -31,6 +32,7 @@ def collect_worker_sample(
     *,
     batch_deadline: float | None = None,
     capture_runtime_execution: bool = False,
+    windows: ObservationWindows | None = None,
 ) -> tuple[gate.JsonObject, dict[str, float], list[gate.JsonObject]]:
     attempts: list[gate.JsonObject] = []
 
@@ -40,14 +42,11 @@ def collect_worker_sample(
 
     for attempt in range(1, MAX_WORKER_ATTEMPTS + 1):
         _require_batch_budget(batch_deadline)
-        if capture_runtime_execution:
-            observation = observe_worker_attempt(build, sample, attempt, fixture,
-                report_path, plan_path, width, height, scale, cwd, env, log_directory,
-                batch_deadline=batch_deadline, capture_runtime_execution=True)
-        else:
-            observation = observe_worker_attempt(build, sample, attempt, fixture,
-                report_path, plan_path, width, height, scale, cwd, env, log_directory,
-                batch_deadline=batch_deadline)
+        observation = observe_worker_attempt(
+            build, sample, attempt, fixture, report_path, plan_path, width, height, scale,
+            cwd, env, log_directory, batch_deadline=batch_deadline,
+            capture_runtime_execution=capture_runtime_execution, windows=windows,
+        )
         record = observation.record
         result = observation.result
         if observation.error is None and record.get("reason") is None and result is not None:

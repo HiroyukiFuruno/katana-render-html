@@ -13,6 +13,7 @@ import verify_html_performance_evidence as gate
 from html_production_budget import _require_batch_budget
 from html_production_build_types import ArmBuildResult
 from html_production_limits import MAX_WORKER_LOAD
+from html_production_observation_windows import ObservationWindows
 from html_production_pins import FilePin
 from html_production_process import WorkerAttemptObservation, _measurement_command
 from html_production_quiet_window import await_quiet
@@ -51,8 +52,10 @@ def observe_worker_attempt(
     *,
     batch_deadline: float | None = None,
     capture_runtime_execution: bool = False,
+    windows: ObservationWindows | None = None,
 ) -> WorkerAttemptObservation:
-    probe = await_quiet(batch_deadline, attempt=attempt)
+    probe = (await_quiet(batch_deadline, attempt=attempt) if windows is None
+             else windows.begin(sample, attempt, batch_deadline))
     load_before = probe.before
     gate.require(math.isfinite(load_before) and 0 <= load_before <= MAX_WORKER_LOAD,
                  "worker pre-load did not reach quiet limit")
@@ -102,7 +105,12 @@ def observe_worker_attempt(
     load_error: BaseException | None = None
     if worker_started is True:
         with _DeferredFailure() as observation:
-            load_after, during_seconds, during_times = host_load.finish(probe)
+            if windows is None:
+                load_after, during_seconds, during_times = host_load.finish(probe)
+            else:
+                load_after, during_seconds, during_times = windows.finish(
+                    probe, sample, prefetch=error is None and actual_exit == 0,
+                )
         load_error = observation.error
         if isinstance(load_error, host_load.NoObservation):
             during_seconds, during_times = load_error.interval_seconds, load_error.times

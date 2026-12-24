@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 
 import html_performance_host_load as host_load
 from html_production_budget import _require_batch_budget
@@ -11,13 +12,14 @@ from html_production_limits import MAX_WORKER_LOAD
 _RETRY_CONFIRM_ABOVE = 0.20
 
 
-def await_quiet(batch_deadline: float | None = None, *, attempt: int = 1) -> host_load.Probe:
+def await_quiet(batch_deadline: float | None = None, *, attempt: int = 1,
+                observe: Callable[[], host_load.Probe] | None = None) -> host_load.Probe:
     quiet_deadline = time.monotonic() + 900
     deadline = quiet_deadline if batch_deadline is None else min(batch_deadline, quiet_deadline)
     confirm = attempt > 1
     while True:
         _require_batch_budget(batch_deadline)
-        probe = host_load.start()
+        probe = host_load.start() if observe is None else observe()
         _require_batch_budget(batch_deadline)
         if probe.started_at >= quiet_deadline:
             raise WorkerHostLoadExhausted("quiet load0.25 was not reached")

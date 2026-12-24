@@ -11,6 +11,7 @@ from html_production_catalog_types import Viewport
 from html_production_contracts import ExpectedPerformance
 from html_production_encoding import write
 from html_production_interruption import BatchBudgetExhausted, WorkerHostLoadExhausted
+from html_production_observation_windows import observation_windows
 from html_production_pins import FilePin
 from html_production_provenance_types import ArmPin
 from html_production_report import _build_worker_report
@@ -41,6 +42,7 @@ def _collect_condition_worker_pairs(
     snapshot: FilePin, environment_sha: str, batch_deadline: float | None = None,
     capture_runtime_execution: bool = False, same_binary_control: bool = False,
     frozen_reference_candidate: bool = False,
+    overlap_observations: bool = False,
     resumed_pairs: Mapping[int, CompletedWorkerPair] | None = None,
     resumed_incomplete: IncompleteWorkerPair | None = None,
     on_completed_pair: Callable[[CompletedWorkerPair], None] | None = None,
@@ -114,18 +116,20 @@ def _collect_condition_worker_pairs(
                 prefix = WorkerPrefix(report_path, [], [], [])
             worker_output, samples, loads, worker_attempts = prefix
             try:
-                for sample in range(len(samples), 5):
-                    payload, sample_load, sample_attempts = collect_worker_sample(
-                        builds[arm], sample, fixture, worker_output, plan_path, width, height,
-                        viewport["scale"], root, environment, lifecycle,
-                        worker_attempts_directory(folder, arm, pair), failed_attempts.extend,
-                        batch_deadline=batch_deadline, capture_runtime_execution=capture_runtime_execution,
-                    )
-                    samples.append(payload)
-                    loads.append(sample_load)
-                    worker_attempts.extend(sample_attempts)
-                    worker_attempt_pins.extend(
-                        cast(FilePin, attempt["attemptRecord"]) for attempt in sample_attempts)
+                with observation_windows(overlap_observations and frozen_reference_candidate) as windows:
+                    for sample in range(len(samples), 5):
+                        payload, sample_load, sample_attempts = collect_worker_sample(
+                            builds[arm], sample, fixture, worker_output, plan_path, width, height,
+                            viewport["scale"], root, environment, lifecycle,
+                            worker_attempts_directory(folder, arm, pair), failed_attempts.extend,
+                            batch_deadline=batch_deadline, capture_runtime_execution=capture_runtime_execution,
+                            windows=windows,
+                        )
+                        samples.append(payload)
+                        loads.append(sample_load)
+                        worker_attempts.extend(sample_attempts)
+                        worker_attempt_pins.extend(
+                            cast(FilePin, attempt["attemptRecord"]) for attempt in sample_attempts)
             except BaseException as error:
                 if (on_incomplete_pair is not None and samples
                         and isinstance(error, (BatchBudgetExhausted, WorkerHostLoadExhausted))):

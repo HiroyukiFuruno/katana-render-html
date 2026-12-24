@@ -8,6 +8,7 @@ import produce_html_performance_evidence as producer
 import produce_html_performance_evidence as typed_producer
 import verify_html_performance_evidence as gate
 from html_measurement_fixture_worker_condition import ConditionFixture
+from html_production_observation_windows import ObservationWindows
 
 
 class FragmentTest(ConditionFixture):
@@ -23,8 +24,10 @@ class FragmentTest(ConditionFixture):
             _lifecycle: Path, attempts_directory: Path,
             failure_sink: Callable[[list[gate.JsonObject]], None] | None = None,
             *, batch_deadline: float | None = None, capture_runtime_execution: bool = False,
+            windows: ObservationWindows | None = None,
         ) -> tuple[gate.JsonObject, dict[str, float], list[gate.JsonObject]]:
             self.assertFalse(capture_runtime_execution)
+            self.assertIsNone(windows)
             if build is self.build:
                 calls["baseline"] += 1
                 if failure_sink is None:

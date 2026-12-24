@@ -96,7 +96,7 @@ def collect_conditions(
                 plan_path=plan_path, width=width, height=height, viewport=viewport_value,
                 builds=builds, binaries=binaries, arms=arms, root=root, lifecycle=lifecycle,
                 lock=lock, snapshot=build_inputs.snapshot, environment_sha=environment_sha,
-                batch_deadline=batch_deadline,
+                batch_deadline=batch_deadline, overlap_observations=full_local,
                 capture_runtime_execution=fixed_epoch is not None,
                 frozen_reference_candidate=fixed_reference,
                 resumed_pairs=resumed_pairs,

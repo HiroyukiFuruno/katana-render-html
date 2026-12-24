@@ -12,8 +12,8 @@ from html_measurement_fixture_batch import BatchFixture
 class BudgetTest(BatchFixture):
     def test_condition_deadline_extends_only_new_full_local_measurements(self) -> None:
         initial = 3600.0
-        for completed, expected in ((0, initial), (27, initial), (28, initial + 50.0),
-                                    (83, initial + 2800.0), (84, initial + 2850.0)):
+        for completed, expected in ((0, initial), (27, initial), (28, initial + 25.0),
+                                    (83, initial + 1400.0), (84, initial + 1425.0)):
             with self.subTest(completed=completed):
                 self.assertEqual(
                     production_budget.condition_deadline(initial, completed=completed, full_local=True),
