@@ -9,7 +9,7 @@ pub(in super::super) fn inline_image_dimensions(
 ) -> Option<(f32, f32)> {
     let src = attribute(attributes, "src")?;
     let margins = style.margin_left + style.margin_right;
-    let (width, height) = image_box_size(src, (available - margins).max(MIN_LAYOUT_WIDTH), style);
+    let (width, height) = image_box_size(src, available, style);
     Some((
         (width + margins).max(MIN_LAYOUT_WIDTH),
         height + style.margin_top + style.margin_bottom,
@@ -40,27 +40,33 @@ pub(super) fn image_box_size(source: &str, available_width: f32, style: &CssStyl
             available_width,
             available_width.min(DEFAULT_IMAGE_MAX_HEIGHT),
         ));
-    let mut width = style
-        .width
-        .map(|width| width.resolve(available_width))
-        .unwrap_or(natural.0);
-    let mut height = style
-        .height
-        .unwrap_or_else(|| natural.1 * width / natural.0);
+    let width = style.width.map(|value| value.resolve(available_width));
+    let maximum_height = style.max_height.unwrap_or(f32::INFINITY);
     let maximum_width = style
         .max_width
         .map(|maximum| maximum.resolve(available_width))
-        .unwrap_or_else(|| {
-            if style.width.is_some() {
-                f32::INFINITY
-            } else {
-                available_width
-            }
-        });
-    scale_image_to_maximum(&mut width, &mut height, maximum_width, f32::INFINITY);
-    if let Some(maximum_height) = style.max_height {
-        scale_image_to_maximum(&mut width, &mut height, f32::INFINITY, maximum_height);
-    }
+        .unwrap_or(f32::INFINITY);
+    // 自動寸法側の上限で、反対軸の指定寸法まで縮めない。
+    let (width, height) = match (width, style.height) {
+        (Some(w), Some(h)) => (w.min(maximum_width), h.min(maximum_height)),
+        (Some(w), None) => {
+            let used = w.min(maximum_width);
+            (used, (natural.1 * used / natural.0).min(maximum_height))
+        }
+        (None, Some(h)) => {
+            let used = h.min(maximum_height);
+            ((natural.0 * used / natural.1).min(maximum_width), used)
+        }
+        (None, None) => {
+            let mut size = natural;
+            let limit = style.max_width.map_or_else(
+                || (available_width - style.margin_left - style.margin_right).max(MIN_LAYOUT_WIDTH),
+                |_| maximum_width,
+            );
+            scale_image_to_maximum(&mut size.0, &mut size.1, limit, maximum_height);
+            size
+        }
+    };
     (width.max(MIN_LAYOUT_WIDTH), height.max(MIN_LAYOUT_WIDTH))
 }
 

@@ -38,6 +38,7 @@ impl HtmlLayoutRenderer {
         advance_pending_inline_space(inline, inherited);
         prepare_atomic_line(inline, inline_width);
         let element_box_start = self.element_boxes.len();
+        let origin_x = inline.cursor_x + inline.mixed_line_offset(0);
         let atomic_y = atomic_line_y(node, inherited, inline, input.as_ref());
         // 画像の描画側は元の包含幅から割合指定を解決する。確定した画像幅を再度掛けない。
         let layout_width = if is_inline_image {
@@ -49,13 +50,7 @@ impl HtmlLayoutRenderer {
             .bottom
             .max(self.render_node_with_percentage_padding_inline_size(
                 node,
-                LayoutContext::new(
-                    inline.cursor_x + inline.mixed_line_offset(0),
-                    atomic_y,
-                    layout_width,
-                    inherited,
-                    details,
-                ),
+                LayoutContext::new(origin_x, atomic_y, layout_width, inherited, details),
                 containing_inline_size,
             ));
         // 画像の下端は基準線なので、画像だけの行でも基準線の下にある領域を確保する。
@@ -64,12 +59,17 @@ impl HtmlLayoutRenderer {
                 .bottom
                 .max(inline.y + inline.line_advance(1, inherited));
         }
-        self.record_inline_atomic_fragment(element_box_start);
+        let image_right = is_inline_image.then_some(origin_x + inline_width);
+        self.record_inline_atomic_fragment(element_box_start, image_right);
         inline.cursor_x += inline_width;
         inline.has_items = true;
     }
 
-    fn record_inline_atomic_fragment(&mut self, element_box_start: usize) {
+    fn record_inline_atomic_fragment(
+        &mut self,
+        element_box_start: usize,
+        image_right: Option<f32>,
+    ) {
         let Some(element_box) = self.element_boxes.get(element_box_start) else {
             return;
         };
@@ -83,6 +83,12 @@ impl HtmlLayoutRenderer {
             element_box.height,
         );
         self.record_inline_fragment(x, y, width, height);
+        // 親の範囲は右余白まで含む。画像の切り取りに使う矩形は広げない。
+        if let Some(right) = image_right
+            && right > x + width + LAYOUT_FLOAT_EPSILON
+        {
+            self.record_inline_fragment(right, y, 0.0, height);
+        }
     }
 }
 

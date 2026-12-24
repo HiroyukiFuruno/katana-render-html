@@ -47,7 +47,7 @@ fn inline_gif_uses_natural_size_and_css_constraints_in_the_containing_line() {
     );
     assert_eq!(
         inline_image_dimensions(&[src], &resized, 120.0),
-        Some((48.0, 44.0))
+        Some((68.0, 44.0))
     );
     assert_eq!(inline_image_dimensions(&[], &resized, 120.0), None);
 }

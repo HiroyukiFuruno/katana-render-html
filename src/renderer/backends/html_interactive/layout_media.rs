@@ -3,7 +3,7 @@ use super::document::attribute;
 use super::layout::HtmlLayoutRenderer;
 use super::style::CssStyle;
 use super::svg::{escape_xml, snap_paint_coordinate};
-use super::types::LayoutContext;
+use super::types::{ElementRenderContext, LayoutContext};
 use crate::markdown::svg_rasterize::SvgRasterizeOps;
 use crate::renderer::backends::html_document::{
     EMBEDDED_SVG_HEIGHT_PLACEHOLDER, EMBEDDED_SVG_MARKUP_ATTRIBUTE, EMBEDDED_SVG_WIDTH_PLACEHOLDER,
@@ -29,23 +29,23 @@ const DEFAULT_IMAGE_MAX_HEIGHT: f32 = 240.0;
 impl HtmlLayoutRenderer {
     pub(super) fn render_image(
         &mut self,
-        attributes: &[(String, String)],
-        x: f32,
-        y: f32,
-        width: f32,
-        style: &CssStyle,
+        element: ElementRenderContext<'_>,
+        layout: LayoutContext<'_>,
     ) -> f32 {
-        let start = y + style.margin_top;
-        let x = x + style.margin_left - self.scroll_x;
-        let available_width =
-            (width - style.margin_left - style.margin_right).max(MIN_LAYOUT_WIDTH);
-        let Some(source) = attribute(attributes, "src") else {
+        let style = layout.style;
+        let start = layout.y + style.margin_top;
+        let left = layout.x + style.margin_left;
+        let available_width = layout.width.max(MIN_LAYOUT_WIDTH);
+        let Some(source) = attribute(element.attributes, "src") else {
             return start + style.margin_bottom;
         };
         let (image_width, image_height) = image_box_size(source, available_width, style);
+        // 割合の基準幅を画像幅として記録しない。スクロールは描画座標だけに反映する。
+        self.record_leaf_box_geometry(element.node_id, left, start, image_width, image_height);
+        let x = left - self.scroll_x;
         let image_y = start - self.scroll_y;
         self.svg.push_str(&format!(
-            r#"<image href="{}" x="{x}" y="{image_y}" width="{image_width}" height="{image_height}" preserveAspectRatio="xMidYMid meet"/>"#,
+            r#"<image href="{}" x="{x}" y="{image_y}" width="{image_width}" height="{image_height}" preserveAspectRatio="none"/>"#,
             escape_xml(source)
         ));
         start + image_height + style.margin_bottom
@@ -179,3 +179,7 @@ mod positioned_tests;
 #[cfg(test)]
 #[path = "layout_media_image_line_tests.rs"]
 mod image_line_tests;
+
+#[cfg(test)]
+#[path = "layout_media_image_geometry_tests.rs"]
+mod image_geometry_tests;
