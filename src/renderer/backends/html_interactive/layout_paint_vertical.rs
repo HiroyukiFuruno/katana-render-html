@@ -67,6 +67,6 @@ fn upright_baseline(size: f32, metrics: Option<(f32, f32)>) -> f32 {
 
 fn vertical_font_metrics(text: &str, style: &CssStyle) -> Option<(f32, f32)> {
     style
-        .line_metrics(text)
+        .glyph_metrics(text)
         .map(|(ascent, descent)| (ascent.round(), descent.round()))
 }

@@ -37,9 +37,12 @@ impl CssStyle {
         }
     }
 
+    pub(in super::super) fn glyph_metrics(&self, text: &str) -> Option<(f32, f32)> {
+        SvgRasterizeOps::html_line_metrics_for_style(text, self.line_metric_style(text))
+    }
+
     pub(in super::super) fn line_metrics(&self, text: &str) -> Option<(f32, f32)> {
-        let metrics =
-            SvgRasterizeOps::html_line_metrics_for_style(text, self.line_metric_style(text))?;
+        let metrics = self.glyph_metrics(text)?;
         // CSS 2.2 §10.8.1。代替書体だけで描く行でも、親の基準書体の上下幅を確保する。
         if self.normal_line_height
             && !text.is_ascii()

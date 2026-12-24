@@ -167,3 +167,7 @@ mod svg_current_color_tests;
 #[cfg(test)]
 #[path = "layout_media_test_support.rs"]
 mod test_support;
+
+#[cfg(test)]
+#[path = "layout_media_vertical_tests.rs"]
+mod vertical_tests;
