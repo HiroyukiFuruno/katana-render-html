@@ -10,6 +10,40 @@ from html_workflow_test_support import action, layout
 
 
 class OwnerWorkflowTest(unittest.TestCase):
+    def test_publish_jobs_match_the_owner_registry_and_keep_manual_probes_separate(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        action_root = root / "node_modules/katana-render-validation/.github/actions/publish-crates"
+        owners = json.loads((action_root / "release-owners.json").read_bytes())
+        owner = owners["HiroyukiFuruno/katana-render-html"]
+        self.assertCountEqual(owner["checks"], ["html-native.yml", "html-coverage.yml"])
+        manual = "html-rendering-diagnostics.yml"
+        read = """
+            const entries = await Promise.all(process.argv.slice(1).map(async name =>
+              [name, Bun.YAML.parse(await Bun.file(name).text())]));
+            console.log(JSON.stringify(Object.fromEntries(entries)));
+        """
+        workflows = json.loads(subprocess.check_output(
+            ["bun", "-e", read, *owner["checks"], manual], cwd=root / ".github/workflows",
+        ))
+        native = workflows["html-native.yml"]["jobs"]
+        for name in owner["checks"]:
+            self.assertEqual(workflows[name]["on"]["push"]["branches"], ["main"])
+        self.assertEqual(set(workflows["html-coverage.yml"]["jobs"]), {"coverage"})
+        pull_only = {"verify-performance", "paired-performance", "preflight"}
+        self.assertEqual(set(native) - pull_only, {"native", "visual-fidelity", "verify-mac"})
+        self.assertCountEqual(
+            owner["mergedPrChecks"]["html-native.yml"],
+            [native[key].get("name", key) for key in pull_only],
+        )
+        diagnostics = workflows[manual]
+        self.assertEqual(set(diagnostics["on"]), {"workflow_dispatch"})
+        jobs = diagnostics["jobs"]
+        self.assertEqual(set(jobs), {"windows-clipping", "linux-rendering"})
+        for job in jobs.values():
+            self.assertNotIn("if", job)
+        self.assertIn("html_block_overflow::", jobs["windows-clipping"]["steps"][-1]["run"])
+        self.assertEqual(jobs["linux-rendering"]["steps"][-1]["uses"], "./.github/actions/html-visual")
+
     def test_linux_reference_checks_font_advance_before_comparison(self) -> None:
         # 複数行のシェル本体まで照合するため、実際のYAMLを展開する。
         path = Path(__file__).resolve().parents[2] / ".github/actions/html-visual/action.yml"
