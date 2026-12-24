@@ -32,7 +32,7 @@ li { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; backgro
 
 fn positioned_ordered_list_shrink_to_fit_document() -> &'static str {
     r#"<style>
-html, body { margin: 0; }
+html, body { margin: 0; font-family: 'Times New Roman'; }
 ol { display: flex; position: relative; width: 200px; height: 100px; margin: 0; padding: 0; }
 li { position: absolute; right: 0; bottom: 0; background: #123456; color: #f00; }
 </style><ol><li id=list-shrink>long word</li></ol>"#

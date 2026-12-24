@@ -1,4 +1,4 @@
-use super::super::following::{InlineFollowing, is_hidden_inline_node};
+use super::super::following::{InlineFollowing, is_hidden_inline_node, skips_inline_metrics};
 use super::super::render::whitespace::normalized_inline_text;
 use super::super::{InlineFlowState, InlineMeasurement};
 use super::{CssStyle, HashSet, HtmlDocumentNode, InlineLineMetrics};
@@ -68,7 +68,7 @@ impl LinePlanBuilder {
         clickable: &HashSet<u64>,
         following: &InlineFollowing<'_>,
     ) -> bool {
-        if is_hidden_inline_node(node) {
+        if skips_inline_metrics(node, inherited) {
             return true;
         }
         if let HtmlDocumentNode::Text(text) = node {
@@ -98,7 +98,7 @@ impl LinePlanBuilder {
         }
         self.has_atomic_or_block = true;
         let Some(atomic) =
-            super::super::atomic_metrics::inline_flex_metrics(node, inherited, self.flow.width)
+            super::super::atomic_metrics::inline_box_metrics(node, inherited, self.flow.width)
         else {
             return false;
         };
@@ -148,7 +148,11 @@ impl LinePlanBuilder {
             if needs_parent_strut(style, &self.inherited) {
                 self.current_metrics.add_strut(&self.inherited);
             }
-            self.current_metrics.add_text(&line.text, style);
+            if lines.len() > 1 {
+                self.current_metrics.add_text(&line.text, style);
+            } else {
+                self.current_metrics.add_unwrapped_text(&line.text, style);
+            }
         }
         self.flow.has_items = true;
     }

@@ -20,12 +20,14 @@ pub(super) fn paint_input_frame(
 ) {
     let legacy_focus_frame = focused && style.outline.is_none();
     if !legacy_focus_frame && should_paint_native_frame(uses_native_text_frame, attributes, style) {
-        append_native_input_frame(renderer, geometry);
+        // 外枠と輪郭が同じ画素境界を共有するよう、スクロール後に一度だけ丸める。
+        let (x, y, width, height) = native_input_geometry(renderer, geometry);
+        append_native_input_frame(renderer, x, y, width, height);
         renderer.paint_outline(
-            geometry.x,
-            geometry.y,
-            geometry.width,
-            geometry.height,
+            x + renderer.scroll_x,
+            y + renderer.scroll_y,
+            width,
+            height,
             style,
         );
         return;
@@ -53,8 +55,13 @@ fn uses_native_input_frame(style: &CssStyle) -> bool {
     !style.appearance_none && !style.input_author_frame_override
 }
 
-fn append_native_input_frame(renderer: &mut HtmlLayoutRenderer, geometry: InputGeometry) {
-    let (x, y, width, height) = native_input_geometry(renderer, geometry);
+fn append_native_input_frame(
+    renderer: &mut HtmlLayoutRenderer,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) {
     let inner_x = x + NATIVE_INPUT_INSET;
     let inner_y = y + NATIVE_INPUT_INSET;
     let inner_width = (width - NATIVE_INPUT_INSET * 2.0).max(0.0);
@@ -107,6 +114,39 @@ mod tests {
         assert_eq!(
             NATIVE_INPUT_RADIUS - NATIVE_INPUT_INNER_RADIUS,
             NATIVE_INPUT_INSET
+        );
+    }
+
+    #[test]
+    fn native_outline_uses_the_same_viewport_edges_as_the_frame() {
+        use super::{HtmlLayoutRenderer, InputGeometry, paint_input_frame};
+        use crate::renderer::backends::html_browser::HtmlBrowserViewport;
+        use std::collections::HashMap;
+
+        let viewport = HtmlBrowserViewport {
+            width: 300,
+            height: 120,
+            device_scale_factor: 1.0,
+        };
+        let mut renderer = HtmlLayoutRenderer::new(viewport, 4.25, &HashMap::new(), None);
+        let mut style = CssStyle::browser_default();
+        style.apply("outline", "3px solid #2878c8");
+        let geometry = InputGeometry {
+            x: 10.25,
+            y: 24.625,
+            width: 100.375,
+            height: 21.0,
+        };
+        paint_input_frame(&mut renderer, geometry, &style, &[], true, true);
+        assert!(
+            renderer
+                .svg
+                .contains(r#"x="10" y="20" width="101" height="21""#)
+        );
+        assert!(
+            renderer
+                .svg
+                .contains(r#"x="8.5" y="18.5" width="104" height="24""#)
         );
     }
 

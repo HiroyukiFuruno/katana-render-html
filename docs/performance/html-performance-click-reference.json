@@ -1,0 +1,78 @@
+{
+  "conditions": {
+    "events/expected-state/1280x900@1": {
+      "behaviorSha256": "aefd7a40bb5fb119d309a0203ff56ede9317a07735965c71265c0edde0642e8a",
+      "planSha256": "5e38fe473c368d7614f5099acc18cdb6e962d92311085fb00480da7eadb0231b"
+    },
+    "events/expected-state/620x900@1": {
+      "behaviorSha256": "f2f3abacf9e5eaa317f4bdba4b917bb3bd7a6461a2b943e90cfc1907fb03d4d6",
+      "planSha256": "b4d1740c0e753d782e0a300e8a343ad882608a8786780620c6a03157719d42b1"
+    },
+    "events/expected-state/960x720@1": {
+      "behaviorSha256": "cc787852accaba3b01a496a183724c185c7dac2974026ac34c3583f6cc1b2c54",
+      "planSha256": "d71a0f394cca8e65a63c57d39a88540247c5e75f4a8808b6f8fbb15692e9e9b5"
+    },
+    "input-state/filled/1280x900@1": {
+      "behaviorSha256": "b5be60f16c598c8f903d750264ce7c68bb6742560cf48713685feac018ea23a6",
+      "planSha256": "2c61375e5d576e248153856948ca2b89b78a0b2e5c6c2f90896d549fef7ee2e5"
+    },
+    "input-state/filled/620x900@1": {
+      "behaviorSha256": "c48251b10d104be0455784f265fa832ce51c4bb26147a6b8b56aaf63a08a214f",
+      "planSha256": "7cb50e649dd5e120414f573707030638d2969ec953266c5895d1c72814f4a262"
+    },
+    "input-state/filled/960x720@1": {
+      "behaviorSha256": "42d8f3dd87ed1731df39cc979af781aeacce1977f42a5ee65671f536419aef88",
+      "planSha256": "290ac2fe0da3ba352824ad441d64ea039911258fe7856f5193a87b8f60a0ab1c"
+    },
+    "navigation/all-toc-links/1280x900@1": {
+      "behaviorSha256": "cf400cbd27736a7f54be8005bdb8be19a6ab02610b239a77f7a221d848dabbda",
+      "planSha256": "f49b304b28c32960608621d13aed2c1036cff99bd1bcfabc293d2bc32fd2d1c9"
+    },
+    "navigation/all-toc-links/620x900@1": {
+      "behaviorSha256": "5c86b2d11d9c5f5e95ba4267026cd4ea463139bc282978f95346924ce5bf2518",
+      "planSha256": "e11c2e32ed1be56b9d8affbd707a25a23a6a690bc482c11bb4385aec5f73117f"
+    },
+    "navigation/all-toc-links/960x720@1": {
+      "behaviorSha256": "07ceb266298510df9f4cdc25cbc09ea4ce84fbb26e6b0ff0ce808c25b649f9e8",
+      "planSha256": "3e02f21591937db399a8b0e6441877d821b92e185e9d223b95523f57aeb1c923"
+    },
+    "navigation/bottom/1280x900@1": {
+      "behaviorSha256": "3ba2d1d7070f8ba097d9d8425c309d8b25c920f33d402eaa8bf774a9f68c9dcc",
+      "planSha256": "69f05aa3ebadefeb63cc846c4ae1db48bcd37d52dbc30931e6622163432df6c7"
+    },
+    "navigation/bottom/620x900@1": {
+      "behaviorSha256": "f1e745d7e1cc6b1feda866f5622370407d7a9063b19c8f122907ce36eeb3dc61",
+      "planSha256": "e9e033f14af5d5625c564dcce0027f92f7695d15e79076f7233f6f8bc01a0d7d"
+    },
+    "navigation/bottom/960x720@1": {
+      "behaviorSha256": "9cc6db2150ee4e54befe277f576bed84981479cb1958ed4bbeba98d8a606e6e3",
+      "planSha256": "3c3888faf64b2e8c37800ba69c0b3fe1385158eb7733d748c953c7033de0272b"
+    },
+    "navigation/middle/1280x900@1": {
+      "behaviorSha256": "2da349db66960a961c5339bb2d7a1772f5fbaf3367e6cb6be61149e31213c377",
+      "planSha256": "8720c2e738cf42ddf6825cd0f6dc29109d5c973e3b01f4936046f2a006ff57fc"
+    },
+    "navigation/middle/620x900@1": {
+      "behaviorSha256": "1fccc4e468966f41d99b8724bf18715500e03c9f0c5a6819a16ac940ee32fc33",
+      "planSha256": "4d29c0ad9902810b6670336babede6369d7830b29b6cdf6777750513cd05b007"
+    },
+    "navigation/middle/960x720@1": {
+      "behaviorSha256": "abfc54bb7821c0651cd78ac393c13aa61f530f0ab72f8769c049a202127eac21",
+      "planSha256": "c5feee73a79fb5406baf45ba50a47b92b5c98bf93dfadb0063f71f2091d52550"
+    },
+    "navigation/top/1280x900@1": {
+      "behaviorSha256": "0888357ab0fad76bd6b07eab57a0e48c7e3376f8ca731024be7ed1e7fd6977a4",
+      "planSha256": "fb24f424636ea6387be0969b6e0f09382d8d8a42ad80452ed13bdab9b75f42b8"
+    },
+    "navigation/top/620x900@1": {
+      "behaviorSha256": "0ab7558a5adb35cde4d5fc0bce8782b7abb66bd5798b44533ac017ef40fd2d9e",
+      "planSha256": "e96af809e8e9ce7f29650bfceb2a3158efc0dd41ea7c99b2a8ac6f771fbb0e2e"
+    },
+    "navigation/top/960x720@1": {
+      "behaviorSha256": "c3046a9134ac68940ae2e2e2f2572ca2bc23431a7b0119fad8c679eaa3f67672",
+      "planSha256": "57e73124c610da307ab96c9c1f0446b057ac38b401f82ae15ccbafa5a0e8f5dd"
+    }
+  },
+  "referenceSha256": "70a96b6fa11a97e402095b8ec82a165db84314c2a9c4f839390ca6adc4ffc28f",
+  "schema": "krr-html-click-reference-v1"
+}

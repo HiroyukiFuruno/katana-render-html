@@ -1,3 +1,5 @@
+#[path = "layout_inline_ellipsis.rs"]
+mod ellipsis;
 #[path = "layout_inline_following.rs"]
 mod following;
 #[path = "layout_inline_fragment.rs"]
@@ -23,6 +25,10 @@ mod state;
 #[cfg(test)]
 #[path = "layout_inline_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "layout_inline_ellipsis_tests.rs"]
+mod ellipsis_tests;
 
 #[cfg(test)]
 #[path = "layout_inline_writing_mode_tests.rs"]

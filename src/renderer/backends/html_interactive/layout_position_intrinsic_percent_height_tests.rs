@@ -17,7 +17,7 @@ html, body { margin: 0; }
 </style><div id=parent><div id=target></div><div id=first></div><div id=tail></div>"#;
 
 const TRANSFORMED_FIXED_BORDER_PADDING_DOCUMENT: &str = r#"<style>
-html, body { margin: 0; }
+html, body { margin: 0; font-family: 'Times New Roman'; }
 #spacer { height: 100px; }
 #parent { transform: translateX(0); width: 200px; padding: 10px 20px 6px 12px; border: 4px solid #000; border-right-width: 5px; border-bottom-width: 8px; }
 #target { position: fixed; right: 0; top: 0; height: 20px; background: #123456; }

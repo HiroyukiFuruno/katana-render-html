@@ -28,17 +28,27 @@ impl HtmlLayoutRenderer {
         let style = layout.style;
         let mode = style.text_flow.writing_mode;
         if mode == CssWritingMode::HorizontalTb
-            || !eligibility::inline_children(children, style, self)
+            || !eligibility::can_plan_children(children, style, self, true)
         {
             return None;
         }
-        let available_height = self
+        let limit = self
             .vertical_child_inline_limit(layout)
-            .or_else(|| layout.used_border_box.map(|used| used.content_height))
-            .unwrap_or(self.viewport_height);
-        let plan = VerticalInlinePlan::new(children, style, available_height);
+            .or_else(|| layout.used_border_box.map(|used| used.content_height));
+        let available_height = limit.unwrap_or(self.viewport_height);
+        let width = layout.used_border_box.map_or_else(
+            || container_geometry(layout.x, layout.y, layout.width, style).inner_width,
+            |used| used.content_width,
+        );
+        let plan = VerticalInlinePlan::for_container(
+            children,
+            style,
+            available_height,
+            width,
+            limit.is_some(),
+        );
         let geometry = vertical_geometry(children, layout, &plan, self);
-        Some(self.paint_vertical_container_plan(&plan, &geometry, layout))
+        Some(self.paint_vertical_container_plan(&plan, &geometry, layout, limit, children))
     }
 
     pub(super) fn render_container_children_with_vertical_scope(
@@ -72,7 +82,10 @@ impl HtmlLayoutRenderer {
                 .max_height
                 .map(|height| style.content_height(style.outer_height(height)))
         });
-        match (own, self.vertical_inline_limit) {
+        let inherited = self
+            .vertical_inline_limit
+            .map(|height| style.content_height(height - style.margin_top - style.margin_bottom));
+        match (own, inherited) {
             (Some(own), Some(parent)) => Some(own.min(parent)),
             (own, parent) => own.or(parent),
         }
@@ -83,17 +96,33 @@ impl HtmlLayoutRenderer {
         plan: &VerticalInlinePlan,
         geometry: &super::ContainerGeometry,
         layout: LayoutContext<'_>,
+        limit: Option<f32>,
+        children: &[HtmlDocumentNode],
     ) -> f32 {
         let style = layout.style;
         let box_start = self.svg.len();
         let descendant_box_start = self.element_boxes.len();
+        let previous = self.vertical_inline_limit;
+        self.vertical_inline_limit = limit;
         plan.paint(
             self,
             (geometry.inner_x, geometry.inner_y),
             geometry.inner_width,
-            style.text_flow.writing_mode,
+            layout,
+            children,
         );
-        let bottom = geometry.inner_y + plan.height();
+        self.vertical_inline_limit = previous;
+        // 縦書きの子ブロックの自動高さは親のインライン方向を満たす。
+        // 文字の送りだけでクリップすると、最終字の下端を欠くことがある。
+        let inline_size = if self.vertical_inline_limit.is_some()
+            && !style.inline_block
+            && style.height.is_none()
+        {
+            limit.unwrap_or(self.viewport_height)
+        } else {
+            plan.height()
+        };
+        let bottom = geometry.inner_y + inline_size;
         let height = self.container_height_for_layout(bottom, geometry, layout);
         self.finish_container_paint(box_start, descendant_box_start, geometry, height, style);
         self.record_vertical_container_box(geometry, height);

@@ -95,3 +95,36 @@ test("static capture isolates contexts, scores real PNGs, and survives a failed 
     ),
   ).rejects.toThrow("HTML input does not exist");
 });
+
+test("scroll capture waits for a CSS transition to settle", async ({
+  captureSite: { directory, captureBrowser, options },
+}) => {
+  const settledHtmlPath = path.join(directory, "settled-transition.html");
+  const transitionHtmlPath = path.join(directory, "scroll-transition.html");
+  const settledPanel =
+    '<div class="panel settled"></div><div class="spacer"></div>';
+  const transitionPanel =
+    '<div class="panel"></div><div class="spacer"></div><script>' +
+    'addEventListener("scroll", () => document.querySelector(".panel")?.classList.add("settled"), { once: true });' +
+    "</script>";
+  const page = (content: string) =>
+    "<!doctype html><style>" +
+    "html,body{margin:0;height:1200px;background:white}" +
+    ".panel{position:fixed;inset:0 0 auto;width:100%;height:80px;background:rgb(20,20,20);transition:background-color 400ms linear}" +
+    ".panel.settled{background:rgb(20,180,80)}.spacer{height:1200px}" +
+    `</style>${content}`;
+  fs.writeFileSync(settledHtmlPath, page(settledPanel));
+  fs.writeFileSync(transitionHtmlPath, page(transitionPanel));
+  const captureOptions = (outputDir: string, htmlPath: string): CaptureOptions => ({
+    ...options(outputDir, htmlPath),
+    mode: "scroll",
+    scrollY: 160,
+  });
+  const expected = await captureBrowser.capture(
+    captureOptions(path.join(directory, "settled"), settledHtmlPath),
+  );
+  const actual = await captureBrowser.capture(
+    captureOptions(path.join(directory, "transition"), transitionHtmlPath),
+  );
+  expect(sha256File(actual.capturePath)).toBe(sha256File(expected.capturePath));
+});

@@ -69,16 +69,22 @@ fn linux_default_button_height_uses_the_same_font_as_its_label() -> Result<(), S
         HtmlBrowserSource::new(html, "https://example.test/buttons").map_err(test_error)?;
     let viewport = HtmlBrowserViewport::new(320, 240, 1.0).map_err(test_error)?;
     let mut session = HtmlInteractiveSession::start(source, viewport).map_err(test_error)?;
-    for (id, label) in [("latin", "OK"), ("japanese", "保存")] {
-        let metrics = SvgRasterizeOps::html_line_metrics(
-            label,
+    let measure = |text: &str| {
+        SvgRasterizeOps::html_line_metrics(
+            text,
             "Arial, Liberation Sans, sans-serif",
             13.3333,
             400,
             false,
         )
-        .ok_or("missing default control font metrics")?;
-        assert_button_box(&mut session, id, metrics.0 + metrics.1 + 6.0)?;
+        .ok_or("missing default control font metrics")
+    };
+    // 代替書体の下端が浅くても、既定書体で確保した行の下端は保たれる。
+    let primary = measure(" ")?;
+    for (id, label) in [("latin", "OK"), ("japanese", "保存")] {
+        let (above, below) = measure(label)?;
+        let line = primary.0.max(above) + primary.1.max(below);
+        assert_button_box(&mut session, id, line.round() + 6.0)?;
     }
     Ok(())
 }

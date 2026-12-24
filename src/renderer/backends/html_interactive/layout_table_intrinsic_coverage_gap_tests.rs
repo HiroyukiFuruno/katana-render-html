@@ -55,3 +55,16 @@ fn parsed_nowrap_width(content: &str) -> Result<f32, String> {
     let nodes = document.interactive_nodes_with_styles(&HashMap::new());
     projected_target_cell_width(&nodes)
 }
+
+#[test]
+fn nowrap_keeps_one_space_across_inline_boundaries_and_none_at_line_ends() -> Result<(), String> {
+    let compact = parsed_nowrap_width("<strong>長い説明</strong>補足")?;
+    let separated = parsed_nowrap_width("<strong>長い説明</strong> 補足")?;
+    let repeated = parsed_nowrap_width("  <strong>長い説明</strong>  <span> </span> 補足  ")?;
+    let wrapped = parsed_nowrap_width("<strong>長い説明</strong> <br>  補足")?;
+    let end = parsed_nowrap_width("<strong>長い説明</strong><br>補足")?;
+    assert!(separated > compact);
+    assert!((separated - repeated).abs() <= 1.0 / 64.0);
+    assert_eq!(wrapped, end);
+    Ok(())
+}

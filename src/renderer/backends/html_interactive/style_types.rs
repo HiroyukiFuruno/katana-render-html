@@ -1,3 +1,5 @@
+#[path = "style_inset_clip.rs"]
+mod inset_clip;
 use super::select_background::CssSelectBackground;
 use super::text_spacing_trim::CssTextSpacingTrim;
 use super::{CssOutline, CssTextFlow};
@@ -68,6 +70,7 @@ pub(in crate::renderer::backends::html_interactive) struct CssBoxShadow {
 
 #[derive(Debug, Clone, Default)]
 pub(in crate::renderer::backends::html_interactive) struct CssStyle {
+    pub(in crate::renderer::backends::html_interactive) inset_clip: Option<inset_clip::InsetClip>,
     pub(in crate::renderer::backends::html_interactive) outline: Option<CssOutline>,
     pub(in crate::renderer::backends::html_interactive) color: String,
     pub(in crate::renderer::backends::html_interactive) background: Option<String>,
@@ -98,6 +101,7 @@ pub(in crate::renderer::backends::html_interactive) struct CssStyle {
     pub(in crate::renderer::backends::html_interactive) overflow: CssOverflow,
     pub(in crate::renderer::backends::html_interactive) overflow_x: CssOverflowAxis,
     pub(in crate::renderer::backends::html_interactive) overflow_y: CssOverflowAxis,
+    pub(in crate::renderer::backends::html_interactive) text_overflow_ellipsis: bool,
     pub(in crate::renderer::backends::html_interactive) font_size: f32,
     pub(in crate::renderer::backends::html_interactive) line_height: f32,
     pub(in crate::renderer::backends::html_interactive) line_height_factor: Option<f32>,

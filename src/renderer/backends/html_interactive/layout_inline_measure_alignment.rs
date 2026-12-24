@@ -1,6 +1,6 @@
 use super::super::super::super::html_document::HtmlDocumentNode;
 use super::super::super::style::{CssStyle, CssTextAlign};
-use super::super::following::is_hidden_inline_node;
+use super::super::following::skips_inline_metrics;
 use super::InlineMeasurement;
 use std::collections::HashSet;
 
@@ -35,15 +35,16 @@ impl InlineMeasurement {
     ) -> (f32, bool) {
         let mut width = 0.0;
         for (index, node) in nodes.iter().enumerate() {
-            if is_hidden_inline_node(node) {
+            if skips_inline_metrics(node, inherited) {
                 continue;
             }
-            let (delta, ended) =
-                if let Some(text) = text_before_explicit_break(node, &nodes[index + 1..]) {
-                    (Self::text_width(text, inherited), true)
-                } else {
-                    Self::initial_node_width(node, inherited, available, clickable)
-                };
+            let (delta, ended) = if let Some(text) =
+                text_before_explicit_break(node, &nodes[index + 1..], inherited)
+            {
+                (Self::text_width(text, inherited), true)
+            } else {
+                Self::initial_node_width(node, inherited, available, clickable)
+            };
             width += delta;
             if ended || width >= available {
                 return (width.min(available), ended);
@@ -83,10 +84,11 @@ impl InlineMeasurement {
 fn text_before_explicit_break<'a>(
     node: &'a HtmlDocumentNode,
     following: &[HtmlDocumentNode],
+    inherited: &CssStyle,
 ) -> Option<&'a str> {
     let HtmlDocumentNode::Text(text) = node else {
         return None;
     };
-    matches!(following.iter().find(|node| !is_hidden_inline_node(node)), Some(HtmlDocumentNode::Element {tag,..}) if tag == "br")
+    matches!(following.iter().find(|node| !skips_inline_metrics(node, inherited)), Some(HtmlDocumentNode::Element {tag,..}) if tag == "br")
         .then(|| text.trim_end_matches([' ', '\t', '\n', '\r', '\u{000c}']))
 }

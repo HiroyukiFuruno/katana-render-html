@@ -43,6 +43,22 @@ fn assert_empty_line_spacing(svg: &str, line_height: f32) -> Result<(), String> 
 }
 
 #[test]
+fn baseline_snaps_after_scrolling_only_with_a_positive_scale() -> Result<(), String> {
+    for (scale, expected) in [(0.0, 10.25), (1.0, 10.0), (2.0, 10.5)] {
+        let (mut renderer, style) = test_layout();
+        renderer.scroll_y = 2.5;
+        renderer.device_scale_factor = scale;
+        renderer.paint_text_line_with_word_spacing("x", 0.0, 12.75, &style, 10.0, None);
+        assert_eq!(
+            text_y_positions(&renderer.svg)?,
+            [expected],
+            "scale={scale}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn empty_lines_skip_paint_but_keep_spacing_and_whitespace() -> Result<(), String> {
     let (mut renderer, style) = test_layout();
     let initial_svg = renderer.svg.clone();

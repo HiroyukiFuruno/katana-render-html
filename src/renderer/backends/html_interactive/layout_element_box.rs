@@ -116,24 +116,23 @@ impl HtmlLayoutRenderer {
         index: usize,
         element: ElementRenderContext<'_>,
     ) -> Option<(f32, f32, f32, f32)> {
-        self.control_border_box(index, element)
+        self.recorded_border_box(index, element)
             .or_else(|| self.button_border_box(element))
     }
 
-    fn control_border_box(
+    fn recorded_border_box(
         &self,
         index: usize,
         element: ElementRenderContext<'_>,
     ) -> Option<(f32, f32, f32, f32)> {
-        matches!(element.tag, "input" | "select").then(|| {
-            let element_box = &self.element_boxes[index];
-            (
-                element_box.x,
-                element_box.y,
-                element_box.width,
-                element_box.height,
-            )
-        })
+        let element_box = &self.element_boxes[index];
+        let rendered_image = element.tag == "img" && element_box.width > 0.0;
+        (rendered_image || matches!(element.tag, "input" | "select")).then_some((
+            element_box.x,
+            element_box.y,
+            element_box.width,
+            element_box.height,
+        ))
     }
 
     fn button_border_box(&self, element: ElementRenderContext<'_>) -> Option<(f32, f32, f32, f32)> {

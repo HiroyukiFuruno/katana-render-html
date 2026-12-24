@@ -39,7 +39,7 @@ impl CssStyle {
                 self.vertical_align = super::CssVerticalAlign::Middle;
             }
             "em" | "i" => self.italic = true,
-            "code" => self.font_family = "monospace".to_string(),
+            "code" => self.set_font_family("monospace".to_string()),
             _ => {}
         }
     }
@@ -108,6 +108,7 @@ fn is_phrasing_text_tag(tag: &str) -> bool {
             | "i"
             | "kbd"
             | "mark"
+            | "output"
             | "q"
             | "s"
             | "samp"
@@ -123,5 +124,5 @@ fn is_phrasing_text_tag(tag: &str) -> bool {
 }
 
 fn is_inline_control_tag(tag: &str) -> bool {
-    matches!(tag, "button" | "input" | "select" | "textarea")
+    matches!(tag, "img" | "button" | "input" | "select" | "textarea")
 }

@@ -3,28 +3,15 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { type Browser, type BrowserServer, chromium } from "playwright";
 import { type ChromiumFontTrace, readChromiumFontTrace } from "./chromium-font-trace";
+import {
+  browserFailure, browserObservation, type CaptureAttempt, closeBrowser,
+  errorMessage, monitorBrowserProcess, ObserverBrowserFailure,
+} from "./observer-process";
+import { assertObserverLanguage, chromeReferenceLanguage, observerLanguageArgument } from "./observer-locale";
 
-export type ObserverBrowserObservation = {
-  processId: number | null;
-  actualExitCode: number | null;
-  signalCode: NodeJS.Signals | null;
-  stderr: string;
-  stderrAvailable: boolean;
-  argv: string[];
-};
-
-export class ObserverBrowserFailure extends Error {
-  constructor(
-    message: string,
-    readonly originalFailure: unknown,
-    readonly browser: ObserverBrowserObservation,
-    readonly cleanupFailures: readonly string[],
-  ) {
-    super(message);
-    this.name = "ObserverBrowserFailure";
-    this.cause = originalFailure;
-  }
-}
+export {
+  browserFailure, type CaptureAttempt, ObserverBrowserFailure, type ObserverBrowserObservation,
+} from "./observer-process";
 
 export function observerLaunchArguments(sessionId: string, tracePath: string): string[] {
   if (sessionId.length === 0 || tracePath.length === 0)
@@ -59,7 +46,11 @@ export async function withObserverBrowser<T>(options: {
   stderr: string;
   argv: string[];
 }> {
-  const argv = observerLaunchArguments(options.sessionId, options.tracePath);
+  const language = await chromeReferenceLanguage();
+  const argv = [
+    ...observerLaunchArguments(options.sessionId, options.tracePath),
+    observerLanguageArgument(language),
+  ];
   assertExecutable(options.executablePath, options.executableSha256);
   if (fs.existsSync(options.tracePath)) throw new Error("observer trace already exists");
   const server = await chromium.launchServer({
@@ -80,6 +71,7 @@ export async function withObserverBrowser<T>(options: {
     throw new Error("observer browser success state is incomplete");
   try {
     assertExecutable(options.executablePath, options.executableSha256);
+    assertObserverLanguage(observation.argv, language);
     const trace = readObserverTrace(options.tracePath, options.sessionId);
     return {
       value: attempt.value,
@@ -97,40 +89,6 @@ export async function withObserverBrowser<T>(options: {
       cleanupFailures,
     );
   }
-}
-
-export type CaptureAttempt<T> =
-  | { browser: Browser | undefined; captured: true; value: T; failure?: undefined }
-  | { browser: Browser | undefined; captured: false; value?: undefined; failure: unknown };
-
-type ProcessExit = { code: number | null; signal: NodeJS.Signals | null };
-
-function monitorBrowserProcess(process: ChildProcess): {
-  closed: Promise<ProcessExit>;
-  stderr: () => string;
-  stderrAvailable: boolean;
-  failure: () => string | undefined;
-} {
-  const chunks: Buffer[] = [];
-  let processFailure: string | undefined;
-  let stderrFailure: string | undefined;
-  const stderrAvailable = process.stderr !== null;
-  process.stderr?.on("data", (chunk: Buffer | string) => chunks.push(Buffer.from(chunk)));
-  process.stderr?.on("error", (error) => {
-    stderrFailure = errorMessage(error);
-  });
-  process.on("error", (error) => {
-    processFailure = errorMessage(error);
-  });
-  const closed = new Promise<ProcessExit>((resolve) => {
-    process.once("close", (code, signal) => resolve({ code, signal }));
-  });
-  return {
-    closed,
-    stderr: () => Buffer.concat(chunks).toString("utf8"),
-    stderrAvailable,
-    failure: () => processFailure ?? stderrFailure,
-  };
 }
 
 async function captureBrowser<T>(
@@ -156,85 +114,8 @@ async function captureBrowser<T>(
   }
 }
 
-async function closeBrowser(
-  server: BrowserServer,
-  browser: Browser | undefined,
-): Promise<string[]> {
-  const failures: string[] = [];
-  if (browser) {
-    try {
-      await browser.close();
-    } catch (error) {
-      failures.push(errorMessage(error));
-    }
-  }
-  let closed = false;
-  try {
-    await server.close();
-    closed = true;
-  } catch (error) {
-    failures.push(errorMessage(error));
-  }
-  if (!closed) {
-    try {
-      await server.kill();
-    } catch (error) {
-      failures.push(errorMessage(error));
-    }
-  }
-  return failures;
-}
-
-function browserObservation(
-  process: ChildProcess,
-  exit: ProcessExit,
-  stderr: string,
-  stderrAvailable: boolean,
-): ObserverBrowserObservation {
-  return {
-    processId: process.pid ?? null,
-    actualExitCode: exit.code,
-    signalCode: exit.signal,
-    stderr,
-    stderrAvailable,
-    argv: process.spawnargs.slice(),
-  };
-}
-
-export function browserFailure<T>(
-  attempt: CaptureAttempt<T>,
-  browser: ObserverBrowserObservation,
-  cleanupFailures: string[],
-): ObserverBrowserFailure | undefined {
-  if (
-    attempt.captured &&
-    cleanupFailures.length === 0 &&
-    browser.actualExitCode === 0 &&
-    browser.signalCode === null &&
-    browser.processId !== null &&
-    browser.stderrAvailable
-  )
-    return undefined;
-  const cause = attempt.captured
-    ? (cleanupFailures[0] ??
-      new Error(
-        `observer Chrome exited with ${browser.actualExitCode ?? browser.signalCode ?? "unknown status"}`,
-      ))
-    : attempt.failure;
-  return new ObserverBrowserFailure(
-    `observer Chrome capture failed: ${errorMessage(cause)}`,
-    cause,
-    browser,
-    cleanupFailures,
-  );
-}
-
 function readObserverTrace(tracePath: string, sessionId: string): ChromiumFontTrace {
   const bytes = fs.readFileSync(tracePath);
   const traceSha256 = createHash("sha256").update(bytes).digest("hex");
   return readChromiumFontTrace({ tracePath, traceSha256, sessionId });
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }

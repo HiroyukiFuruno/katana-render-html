@@ -1,4 +1,4 @@
-use super::{HtmlLayoutRenderer, leave_fragment};
+use super::HtmlLayoutRenderer;
 use crate::renderer::backends::html_browser::HtmlBrowserViewport;
 use std::collections::HashMap;
 
@@ -12,6 +12,6 @@ fn missing_fragment_box_index_still_releases_its_owner() {
     let mut renderer = HtmlLayoutRenderer::new(viewport, 0.0, &HashMap::new(), None);
     let owner = 1;
     renderer.ownership.inline_fragment_owners.push(owner);
-    leave_fragment(&mut renderer, owner, None, (0.0, 0.0));
+    renderer.finish_inline_paint(None, owner, (0.0, 0.0));
     assert!(renderer.ownership.inline_fragment_owners.is_empty());
 }

@@ -6,9 +6,8 @@ impl CssStyle {
         if matches!(tag, "thead" | "tbody" | "tfoot" | "tr" | "td" | "th") {
             self.legacy_table_cell_padding = inherited.legacy_table_cell_padding;
         }
-        if matches!(tag, "td" | "th")
-            && let Some(padding) = self.legacy_table_cell_padding
-        {
+        if matches!(tag, "td" | "th") {
+            let padding = self.legacy_table_cell_padding.unwrap_or(1.0);
             self.padding_top = padding;
             self.padding_right = padding;
             self.padding_bottom = padding;

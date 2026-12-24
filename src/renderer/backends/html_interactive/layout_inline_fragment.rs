@@ -68,6 +68,7 @@ fn is_fragmentable_phrasing_tag(tag: &str) -> bool {
             | "i"
             | "kbd"
             | "mark"
+            | "output"
             | "q"
             | "s"
             | "samp"

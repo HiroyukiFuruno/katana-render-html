@@ -1,102 +1,23 @@
-"""Historical source materialization preserves the exact selected Git tree."""
+"""Source tree and materialization-proof regressions."""
 from __future__ import annotations
 
-import tempfile
-import unittest
 import hashlib
 import json
 import subprocess
+import tempfile
+import unittest
 from collections.abc import Sequence
 from pathlib import Path
 from unittest.mock import patch
 
 import html_performance_reference as reference
 import html_performance_source_materialization as materialization
+import html_performance_source_harness as source_harness
 import verify_html_performance_evidence as gate
 from verify_html_performance_evidence import GitQuery
 
 
-class HistoricalSourceMaterializationTest(unittest.TestCase):
-    def test_initial_split_reference_uses_only_the_fixed_krr_history(self) -> None:
-        old = materialization.SPLIT_INITIAL_REFERENCE
-        fixed = materialization.SPLIT_KRR_SOURCE
-        root = Path("/fixture")
-        calls: list[tuple[str, ...]] = []
-
-        def query(_root: Path, args: Sequence[str], _input: bytes | None, _text: bool) -> str:
-            call = tuple(args)
-            calls.append(call)
-            if call == ("merge-base", "--is-ancestor", old, "HEAD"):
-                raise subprocess.CalledProcessError(1, args)
-            if call == ("show", "HEAD:Cargo.toml"):
-                return '[package]\nname = "katana-render-html"\n'
-            if call == ("rev-parse", "--verify", fixed + "^{commit}"):
-                return fixed
-            if call == ("merge-base", "--is-ancestor", old, fixed):
-                return ""
-            raise ValueError("unexpected Git query")
-
-        self.assertEqual(materialization._reference_source_anchor(root, old, query), fixed)
-        self.assertIn(("merge-base", "--is-ancestor", old, fixed), calls)
-
-    def test_other_nondescendant_sources_keep_the_legacy_ancestry_requirement(self) -> None:
-        old = "0" * 40
-        root = Path("/fixture")
-
-        def query(_root: Path, args: Sequence[str], _input: bytes | None, _text: bool) -> str:
-            self.assertEqual(tuple(args), ("merge-base", "--is-ancestor", old, "HEAD"))
-            raise subprocess.CalledProcessError(1, args)
-
-        with self.assertRaises(subprocess.CalledProcessError):
-            materialization._reference_source_anchor(root, old, query)
-
-    def test_historical_evidence_uses_the_fixed_split_harness(self) -> None:
-        old = materialization.SPLIT_INITIAL_REFERENCE
-        fixed = materialization.SPLIT_KRR_SOURCE
-        lock = gate.HARNESS_ROOT + "Cargo.lock"
-        lock_pin = hashlib.sha256(b"historical lock").hexdigest()
-        selected = reference.ActiveReference("record", old, "b" * 64, "c" * 64,
-                                             {"lockSha256": lock_pin})
-        historical: gate.SourceRecords = {lock: (lock_pin, len(b"historical lock"))}
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary).resolve()
-            lock_path = root / lock
-            lock_path.parent.mkdir(parents=True)
-            lock_path.write_bytes(b"owner lock")
-            origin = Path("/producer")
-            before: gate.JsonObject = {
-                "schema": "krr-native-build-source-inventory-v1",
-                "sourceManifestSchema": "krr-native-build-source-manifest-v1",
-                "head": old, "root": str(origin), "trackedPaths": [str(origin / lock)],
-                "files": [{"path": str(origin / lock), "sha256": lock_pin, "size": len(b"historical lock")}],
-                "untrackedPaths": [], "missingTrackedPaths": [],
-            }
-            def query(_root: Path, args: Sequence[str], _input: bytes | None, _text: bool) -> str:
-                call = tuple(args)
-                if call == ("merge-base", "--is-ancestor", old, "HEAD"):
-                    raise subprocess.CalledProcessError(1, args)
-                if call == ("show", "HEAD:Cargo.toml"):
-                    return '[package]\nname = "katana-render-html"\n'
-                if call == ("rev-parse", "--verify", old + "^{commit}"):
-                    return old
-                if call == ("rev-parse", "--verify", fixed + "^{commit}"):
-                    return fixed
-                if call == ("merge-base", "--is-ancestor", old, fixed):
-                    return ""
-                if call == ("show", old + ":" + lock):
-                    return "historical lock"
-                raise ValueError("unexpected Git query")
-            with (
-                patch.object(gate, "committed_records", side_effect=[historical, {}]),
-                patch.object(materialization, "_verify_harness") as harness,
-                patch.object(materialization, "verify_split_harness_closure") as split,
-                patch.object(materialization, "verify_harness_closure") as legacy,
-            ):
-                self.assertEqual(gate._historical_reference_source(root, before, selected, git_query=query), historical)
-                harness.assert_called_once_with(root, old, historical, {}, query, anchor=fixed)
-                split.assert_called_once_with(b"historical lock", b"owner lock", lock_pin)
-                legacy.assert_not_called()
-
+class SourceTreeAndProofTest(unittest.TestCase):
     def test_selected_source_uses_shared_harness_authentication(self) -> None:
         selected = reference.ActiveReference("record", "a" * 40, "b" * 64, "c" * 64,
                                              {"lockSha256": "d" * 64})
@@ -118,8 +39,8 @@ class HistoricalSourceMaterializationTest(unittest.TestCase):
             with patch.object(reference, "active_reference_at_commit", return_value=selected), \
                  patch.object(materialization, "verify_materialized", return_value=records), \
                  patch.object(gate, "committed_records", return_value=records), \
-                 patch.object(materialization, "_verify_harness") as harness, \
-                 patch.object(materialization, "verify_harness_closure"):
+                 patch.object(source_harness, "_verify_harness") as harness, \
+                 patch.object(source_harness, "verify_harness_closure"):
                 self.assertEqual(materialization.verify_selected_source(
                     root, destination, selected, git_query=query), records)
                 harness.assert_called_once_with(root, selected.source_head, records, records, query, anchor="HEAD")
@@ -155,8 +76,8 @@ class HistoricalSourceMaterializationTest(unittest.TestCase):
             with patch.object(reference, "active_reference_at_commit", return_value=selected), \
                  patch.object(gate, "committed_records", return_value=records), \
                  patch.object(materialization, "_tree_records", return_value=rows), \
-                 patch.object(materialization, "_verify_harness") as harness, \
-                 patch.object(materialization, "verify_harness_closure"):
+                 patch.object(source_harness, "_verify_harness") as harness, \
+                 patch.object(source_harness, "verify_harness_closure"):
                 checked = materialization.verify_transported_source_proof(
                     root, selected, pin, proof, Path("/producer/repo"), file_resolver=lambda _pin: controller,
                     git_query=query)
@@ -171,28 +92,6 @@ class HistoricalSourceMaterializationTest(unittest.TestCase):
                     materialization.verify_transported_source_proof(
                         root, selected, pin, altered, Path("/producer/repo"),
                         file_resolver=lambda _pin: controller, git_query=query)
-
-    def test_harness_modes_require_shared_identity_and_regular_additions(self) -> None:
-        main = gate.HARNESS_ROOT + "src/main.rs"
-        added = gate.HARNESS_ROOT + "src/rss.rs"
-        old = {main: ("a" * 64, 1)}
-        current = {**old, added: ("b" * 64, 1)}
-        root = Path("/fixture")
-        old_rows = [(main, "a" * 40, 0o644)]
-        for mode_main, mode_added, valid in ((0o644, 0o644, True),
-                                              (0o755, 0o644, False),
-                                              (0o644, 0o755, False)):
-            with self.subTest(mode_main=mode_main, mode_added=mode_added):
-                rows = [(main, "a" * 40, mode_main), (added, "b" * 40, mode_added)]
-                with patch.object(materialization, "_tree", side_effect=[old_rows, rows]), \
-                     patch.object(materialization, "verify_harness_sources") as verify:
-                    if valid:
-                        materialization._verify_harness(root, "old", old, current, None)
-                        verify.assert_called_once()
-                    else:
-                        with self.assertRaisesRegex(ValueError, "harness mode differs"):
-                            materialization._verify_harness(root, "old", old, current, None)
-                        verify.assert_not_called()
 
     def test_selected_source_proof_binds_selection_controller_and_tree(self) -> None:
         selected = reference.ActiveReference("active-record", "a" * 40, "b" * 64,
@@ -210,8 +109,7 @@ class HistoricalSourceMaterializationTest(unittest.TestCase):
                               "sha256": gate.sha256(controller_pin_path)}
             with patch.object(materialization, "verify_selected_source", return_value=records), \
                  patch.object(materialization, "_tree_records", return_value=tree):
-                proof = materialization.create_selected_source_proof(
-                    root, destination, selected, controller_pin)
+                proof = materialization.create_selected_source_proof(root, destination, selected, controller_pin)
                 selection_value = gate._object(proof["selection"], "source proof selection")
                 self.assertEqual(selection_value["recordId"], "active-record")
                 self.assertEqual(selection_value["sourceCommit"], "a" * 40)
@@ -222,8 +120,7 @@ class HistoricalSourceMaterializationTest(unittest.TestCase):
                 altered = dict(proof)
                 altered["sourceRecords"] = [{**tree[0], "mode": "0755"}]
                 with self.assertRaisesRegex(ValueError, "digest differs"):
-                    materialization.verify_selected_source_proof(
-                        root, destination, selected, controller_pin, altered)
+                    materialization.verify_selected_source_proof(root, destination, selected, controller_pin, altered)
                 controller_pin_path.write_text("changed", encoding="utf8")
                 with self.assertRaisesRegex(ValueError, "controller source proof pin differs"):
                     materialization.verify_selected_source_proof(root, destination, selected, controller_pin, proof)

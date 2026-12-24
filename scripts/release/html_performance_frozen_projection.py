@@ -8,6 +8,8 @@ import json
 import math
 from pathlib import Path
 
+from html_performance_click_reference import bind_conditions, matches_operation
+from html_performance_click_reports import ClickReports
 from html_performance_fixed_memory import FrozenMeasurements, evaluate_fixed_memory
 import html_performance_frozen_reference as frozen
 import html_performance_memory_evidence as memory_evidence
@@ -50,7 +52,7 @@ def load_committed_reference(root: Path, head: str, *, transported: Path | None 
     gate.digest(payload.get("originalBundleManifestSha256"))
     rows = gate._object(payload.get("conditions"), "fixed reference conditions")
     gate.require(len(rows) == 84, "all 84 fixed reference conditions required")
-    return rows
+    return bind_conditions(rows, digest, ClickReports(root, root / REFERENCE_PATH, transported))
 
 
 def validate_measurement_environment(value: object, observed: gate.JsonObject | None) -> None:
@@ -87,7 +89,7 @@ def project_condition(reference: frozen.FrozenCondition) -> gate.JsonObject:
 
 def read_fixed_measurements(row: gate.JsonObject, plan: gate.JsonObject) -> FrozenMeasurements:
     gate.require(row.get("fixtureSha256") == plan.get("fixtureSha256")
-                 and row.get("operationIdentitySha256") == frozen.operation_identity(plan),
+                 and matches_operation(row, plan),
                  "fixed reference fixture or operation differs from candidate")
     phases = gate._object(row.get("phases"), "fixed reference phases")
     gate.require(set(phases) == set(gate.PHASES), "fixed reference phases differ")

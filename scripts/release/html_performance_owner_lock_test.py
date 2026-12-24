@@ -17,6 +17,7 @@ class OwnerHarnessLockTest(unittest.TestCase):
         root = self._temporary_root()
         lock = root / "scripts/html/performance-harness/Cargo.lock"
         lock.parent.mkdir(parents=True)
+        (root / "Cargo.lock").write_bytes(b"product")
         lock.write_bytes(current)
         return root
 
@@ -25,14 +26,14 @@ class OwnerHarnessLockTest(unittest.TestCase):
         parent = b"pinned-parent"
         root = self._root(current)
         with (
-            patch.object(owner_lock, "_head_lock_bytes", return_value=current),
+            patch.object(owner_lock, "_head_lock_bytes", side_effect=[current, b"product"]),
             patch.object(owner_lock, "load_pinned_parent_lock", return_value=parent),
             patch.object(owner_lock, "verify_split_harness_closure") as verify,
         ):
             value, digest = owner_lock.admit_owner_harness_lock(root)
         self.assertEqual(value, current)
         self.assertEqual(digest, hashlib.sha256(current).hexdigest())
-        verify.assert_called_once_with(parent, current, owner_lock.PARENT_LOCK_SHA256)
+        verify.assert_called_once_with(parent, current, owner_lock.PARENT_LOCK_SHA256, product_lock=b"product")
 
     def test_head_lock_difference_is_rejected(self) -> None:
         root = self._root(b"working-lock")
@@ -44,7 +45,7 @@ class OwnerHarnessLockTest(unittest.TestCase):
         current = b"current-lock"
         root = self._root(current)
         with (
-            patch.object(owner_lock, "_head_lock_bytes", return_value=current),
+            patch.object(owner_lock, "_head_lock_bytes", side_effect=[current, b"product"]),
             patch.object(owner_lock, "load_pinned_parent_lock", return_value=b"parent"),
             patch.object(
                 owner_lock,
@@ -53,6 +54,12 @@ class OwnerHarnessLockTest(unittest.TestCase):
             ),
         ):
             with self.assertRaisesRegex(ValueError, "closure differs"):
+                owner_lock.admit_owner_harness_lock(root)
+
+    def test_product_lock_must_match_head_independently(self) -> None:
+        root = self._root(b"harness")
+        with patch.object(owner_lock, "_head_lock_bytes", side_effect=[b"harness", b"other"]):
+            with self.assertRaisesRegex(ValueError, "product Cargo.lock differs from HEAD"):
                 owner_lock.admit_owner_harness_lock(root)
 
     def test_symlink_lock_is_rejected(self) -> None:

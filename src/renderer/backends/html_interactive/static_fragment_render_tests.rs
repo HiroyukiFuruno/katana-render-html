@@ -124,7 +124,7 @@ fn legacy_one_pixel_rule_keeps_nonempty_block_margins() -> Result<(), Box<dyn st
     )?;
     let doc = roxmltree::Document::parse(&svg)?;
     let [first, second] = baseline_pair(&doc)?;
-    assert!((second - first - 27.390625).abs() < 0.01);
+    assert_eq!(second - first, 27.0);
     Ok(())
 }
 
@@ -135,7 +135,7 @@ fn default_horizontal_rule_reserves_both_border_pixels() -> Result<(), Box<dyn s
     )?;
     let document = roxmltree::Document::parse(&svg)?;
     let [first, second] = baseline_pair(&document)?;
-    assert!((second - first - 28.390625).abs() < 0.01);
+    assert_eq!(second - first, 28.0);
     let rule = document
         .descendants()
         .filter(|node| node.has_tag_name("rect") && node.attribute("height") == Some("1"))

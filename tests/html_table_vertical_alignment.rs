@@ -13,9 +13,10 @@ fn viewport() -> Result<HtmlBrowserViewport, Box<dyn std::error::Error>> {
 
 fn open_alignment(
     alignment: &str,
+    padding: &str,
 ) -> Result<katana_render_runtime::HtmlBrowserSession, Box<dyn std::error::Error>> {
     let html = format!(
-        "<body style='margin:0'><table style='border-collapse:collapse;width:120px'><tr><td style='border:1px solid #246;vertical-align:{alignment}'><div style='width:24px;height:20px;background:#ff0000'></div></td><td><div style='height:100px'></div></td></tr></table>"
+        "{padding}<body style='margin:0'><table style='border-collapse:collapse;width:120px'><tr><td style='border:1px solid #246;vertical-align:{alignment}'><div style='width:24px;height:20px;background:#ff0000'></div></td><td><div style='height:100px'></div></td></tr></table>"
     );
     Ok(HtmlRuntime.open(
         HtmlBrowserSource::new(html, "https://example.test/table-vertical-align.html")?,
@@ -24,12 +25,13 @@ fn open_alignment(
 }
 
 fn open_group_alignment(
+    padding: &str,
     group: &str,
     row: &str,
     cell: &str,
 ) -> Result<katana_render_runtime::HtmlBrowserSession, Box<dyn std::error::Error>> {
     let html = format!(
-        "<body style='margin:0'><table style='border-collapse:collapse;width:120px'><tbody style='{group}'><tr style='{row}'><td style='border:1px solid #246;{cell}'><div style='width:24px;height:20px;background:#ff0000'></div></td><td><div style='height:100px'></div></td></tr></tbody></table>"
+        "{padding}<body style='margin:0'><table style='border-collapse:collapse;width:120px'><tbody style='{group}'><tr style='{row}'><td style='border:1px solid #246;{cell}'><div style='width:24px;height:20px;background:#ff0000'></div></td><td><div style='height:100px'></div></td></tr></tbody></table>"
     );
     Ok(HtmlRuntime.open(
         HtmlBrowserSource::new(html, "https://example.test/table-vertical-align-group.html")?,
@@ -60,49 +62,45 @@ fn colored_bounds(frame: &katana_render_runtime::HtmlBrowserFrame) -> Option<(u3
     found.then_some((min_x as u32, min_y as u32, max_x as u32, max_y as u32))
 }
 
+const ZERO_PADDING: &str = "<style>td { padding: 0 }</style>";
+
 #[test]
 fn public_table_vertical_alignments_place_colored_cell_content_by_actual_bounds()
 -> Result<(), Box<dyn std::error::Error>> {
-    let top = open_alignment("top")?;
-    let middle = open_alignment("middle")?;
-    let bottom = open_alignment("bottom")?;
-    let top_bounds = colored_bounds(top.latest_frame().ok_or("top frame missing")?)
-        .ok_or("top colored child missing")?;
-    let middle_bounds = colored_bounds(middle.latest_frame().ok_or("middle frame missing")?)
-        .ok_or("middle colored child missing")?;
-    let bottom_bounds = colored_bounds(bottom.latest_frame().ok_or("bottom frame missing")?)
-        .ok_or("bottom colored child missing")?;
-    assert!(
-        top_bounds.1 < middle_bounds.1,
-        "top={top_bounds:?} middle={middle_bounds:?} bottom={bottom_bounds:?}"
-    );
-    assert!(
-        middle_bounds.1 < bottom_bounds.1,
-        "top={top_bounds:?} middle={middle_bounds:?} bottom={bottom_bounds:?}"
-    );
-    assert_eq!(top_bounds.1, 1);
-    assert_eq!(middle_bounds.1, 41);
-    assert_eq!(bottom_bounds.1, 80);
-    assert_eq!(top_bounds.3 - top_bounds.1, 19);
-    assert_eq!(middle_bounds.3 - middle_bounds.1, 19);
-    assert_eq!(bottom_bounds.3 - bottom_bounds.1, 19);
+    for (padding, inset) in [("", 2), (ZERO_PADDING, 1)] {
+        for (alignment, offset) in [("top", 0), ("middle", 40), ("bottom", 79)] {
+            let session = open_alignment(alignment, padding)?;
+            assert_child_bounds(&session, inset, offset)?;
+        }
+    }
     Ok(())
 }
 
 #[test]
 fn public_table_vertical_alignment_cascades_group_row_and_cell_styles()
 -> Result<(), Box<dyn std::error::Error>> {
-    let group_top = open_group_alignment("vertical-align:top", "", "")?;
-    let row_bottom = open_group_alignment("vertical-align:top", "vertical-align:bottom", "")?;
-    let cell_middle = open_group_alignment("vertical-align:top", "", "vertical-align:middle")?;
-    let top = colored_bounds(group_top.latest_frame().ok_or("group frame missing")?)
-        .ok_or("group colored child missing")?;
-    let bottom = colored_bounds(row_bottom.latest_frame().ok_or("row frame missing")?)
-        .ok_or("row colored child missing")?;
-    let middle = colored_bounds(cell_middle.latest_frame().ok_or("cell frame missing")?)
-        .ok_or("cell colored child missing")?;
-    assert_eq!(top.1, 1);
-    assert_eq!(middle.1, 41);
-    assert_eq!(bottom.1, 80);
+    for (padding, inset) in [("", 2), (ZERO_PADDING, 1)] {
+        for (row, cell, offset) in [
+            ("", "", 0),
+            ("vertical-align:bottom", "", 79),
+            ("", "vertical-align:middle", 40),
+        ] {
+            let session = open_group_alignment(padding, "vertical-align:top", row, cell)?;
+            assert_child_bounds(&session, inset, offset)?;
+        }
+    }
+    Ok(())
+}
+
+fn assert_child_bounds(
+    session: &katana_render_runtime::HtmlBrowserSession,
+    inset: u32,
+    offset: u32,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let frame = session.latest_frame().ok_or("table frame missing")?;
+    let bounds = colored_bounds(frame).ok_or("colored child missing")?;
+    // 1pxの境界線に既定のセル余白が加わる。中央は半画素の位置から塗り始める。
+    let y = inset + offset;
+    assert_eq!(bounds, (inset, y, inset + 23, y + 19));
     Ok(())
 }

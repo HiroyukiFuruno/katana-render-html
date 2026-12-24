@@ -1,3 +1,4 @@
+use super::super::constants::CSS_LAYOUT_SUBPIXEL_SCALE;
 use super::super::layout::HtmlLayoutRenderer;
 use super::super::layout_flow::ListItemMarker;
 use super::super::style::CssStyle;
@@ -115,8 +116,11 @@ fn positioned_inputs(
     if !supports_intrinsic_positioning(style) {
         return None;
     }
-    Some((
-        style.taffy_positioning_style(),
-        intrinsic::positioned_intrinsic_widths(element.children, style)?,
-    ))
+    let mut widths = intrinsic::positioned_intrinsic_widths(element.children, style)?;
+    // 個々の文字を丸めると誤差が累積するため、行の集計後に収容できる最小のCSS幅にする。
+    let enclosing_width =
+        |value: f32| (value * CSS_LAYOUT_SUBPIXEL_SCALE).ceil() / CSS_LAYOUT_SUBPIXEL_SCALE;
+    widths.min_content = enclosing_width(widths.min_content);
+    widths.max_content = enclosing_width(widths.max_content);
+    Some((style.taffy_positioning_style(), widths))
 }

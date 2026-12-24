@@ -7,6 +7,11 @@ const TOP_CORNER_PIXEL: (u32, u32) = (96, 2);
 const RIGHT_CORNER_PIXEL: (u32, u32) = (98, 4);
 
 #[test]
+fn edge_stroke_length_uses_the_declared_segment_length() {
+    assert_eq!(super::pattern::StrokePath::Edge(23.5).length(2.0), 23.5);
+}
+
+#[test]
 fn zero_width_uniform_border_emits_no_outline() {
     let style = CssStyle {
         border: Some("red".to_string()),

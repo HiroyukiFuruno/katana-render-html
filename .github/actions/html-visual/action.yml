@@ -1,0 +1,177 @@
+name: Check browser fidelity and interaction
+description: Check browser fidelity and interaction
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      id: visual-python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version-file: .python-version
+        update-environment: false
+    # 描画の実行環境にセットアップ由来の動的ローダー上書きを持ち込まない。
+    - name: Add Python to the visual job PATH
+      env:
+        VISUAL_PYTHON: ${{ steps.visual-python.outputs.python-path }}
+      shell: bash
+      run: |
+        test "$("$VISUAL_PYTHON" --version)" = "Python $(cat .python-version)"
+        dirname "$VISUAL_PYTHON" >> "$GITHUB_PATH"
+    - name: Fetch the fixed KRR HTML test fixtures
+      env:
+        GIT_TERMINAL_PROMPT: '0'
+      shell: bash
+      run: >-
+        git fetch --no-tags --no-recurse-submodules --no-write-fetch-head
+        https://github.com/HiroyukiFuruno/katana-render-runtime.git
+        805d199265c015b515af11f3e5db640a59203d04:refs/katana/html-split-source
+    - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      with:
+        toolchain: '1.100.1'
+    - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
+      with:
+        tool: just
+    - name: Install Linux fonts and font development files
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install --yes fonts-ipafont-gothic fonts-noto-cjk libfontconfig-dev libfreetype-dev
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: 1.4.5
+    - name: Install locked Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .node-version
+    - name: Install JavaScript dependencies and validation package
+      shell: bash
+      run: bun install --frozen-lockfile
+    - name: Install Google Chrome for independent HTML reference
+      shell: bash
+      run: bunx playwright install --with-deps chrome chromium
+    - name: Check Linux fonts installed by Playwright
+      shell: bash
+      run: |
+        set -euo pipefail
+        # HTML #27。Playwrightが追加する当該ファイルだけで縦・書の縦送りが0になる。
+        font=/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc
+        broken=79c18ebe7b811951e8311bad7103ebeae8c337ed9988ea69e8a78a66cfe029b9
+        if [[ -f "$font" ]]; then
+          observed="$(sha256sum "$font")"
+          echo "$observed"
+          if [[ "${observed%% *}" == "$broken" ]]; then
+            config="$(mktemp "$RUNNER_TEMP/html-fontconfig.XXXXXXXX")"
+            cat > "$config" <<XML
+        <?xml version="1.0"?>
+        <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+        <fontconfig>
+          <include>/etc/fonts/fonts.conf</include>
+          <selectfont><rejectfont><glob>$font</glob></rejectfont></selectfont>
+        </fontconfig>
+        XML
+            export FONTCONFIG_FILE="$config"
+            echo "FONTCONFIG_FILE=$config" >> "$GITHUB_ENV"
+            listed="$(fc-list --format '%{file}\n')"
+            if grep -Fxq "$font" <<< "$listed"; then exit 1; fi
+          fi
+        fi
+        fc-match ':scalable=true:charset=3042 30a2 4e00'
+    - name: Check vertical glyph positions in the Chrome reference
+      shell: bash
+      run: |
+        node --input-type=module <<'JS'
+        import { chromium } from "playwright";
+        import { pathToFileURL } from "node:url";
+        const browser = await chromium.launch({ channel: "chrome", headless: true });
+        try {
+          const page = await browser.newPage({ viewport: { width: 620, height: 900 } });
+          await page.goto(pathToFileURL("tests/fixtures/html/aspects/typography.html").href);
+          const positions = await page.locator(".vertical").evaluate(async (paragraph) => {
+            await document.fonts.ready;
+            const text = paragraph.firstChild;
+            if (text?.textContent !== "縦書き") throw new Error("unexpected vertical sample");
+            return [0, 1, 2].map(i => {
+              const range = document.createRange();
+              range.setStart(text, i);
+              range.setEnd(text, i + 1);
+              return range.getBoundingClientRect().y;
+            });
+          });
+          console.log("vertical origins", positions);
+          if (!positions.slice(1).every((y, i) => y > positions[i])) {
+            throw new Error("overlapping vertical reference glyphs");
+          }
+        } finally {
+          await browser.close();
+        }
+        JS
+    - name: Install pinned ImageMagick for HTML comparison
+      env:
+        IMAGEMAGICK_DIR: ${{ runner.temp }}/imagemagick
+      shell: bash
+      run: |
+        mkdir -p "$IMAGEMAGICK_DIR"
+        cd "$IMAGEMAGICK_DIR"
+        curl --fail --location --retry 3 --output imagemagick.AppImage https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-33/ImageMagick-7.1.2-33-gcc-x86_64.AppImage
+        printf '%s  %s\n' af598b07ab4dd8b8123623602dc9fc69d5e32185a36fd3739795a0deb02c1fb7 imagemagick.AppImage | sha256sum --check
+        chmod +x imagemagick.AppImage
+        ./imagemagick.AppImage --appimage-extract > /dev/null
+        mkdir -p bin
+        ln -s ../squashfs-root/AppRun bin/magick
+        echo "$IMAGEMAGICK_DIR/bin" >> "$GITHUB_PATH"
+        bin/magick -version
+    - name: Fetch locked Rust dependencies before validation
+      shell: bash
+      run: cargo fetch --locked
+    - name: Verify HTML validation scripts
+      shell: bash
+      run: just html-validation-script-tests
+    - name: Initialize fixed capacity reference
+      shell: bash
+      run: just capacity-admission
+    - name: Verify the final table comparison before the catalog
+      id: visual-probe
+      env:
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        recipe="$(python3 scripts/release/html_fidelity_policy.py --format recipe)"
+        if [[ "$recipe" == html-fidelity-check ]]; then
+          output="$(mktemp -d "$RUNNER_TEMP/html-final-table.XXXXXXXX")"
+          echo "directory=$output" >> "$GITHUB_OUTPUT"
+          just html-fidelity-probe-build
+          bun scripts/html/fidelity-suite.ts \
+            --binary target/release/examples/html_fidelity_probe \
+            --input tests/fixtures/html/aspects/table.html --viewport 620x900 \
+            --phase final --min-score 99 --output "$output"
+        fi
+    - name: Compare HTML against Chrome for the authorized release phase
+      id: visual-catalog
+      env:
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      shell: bash
+      run: timeout --kill-after=10s 35m just html-release-fidelity-check
+    - name: Compare HTML interactions against Chrome
+      id: visual-interaction
+      shell: bash
+      run: timeout --kill-after=10s 15m just html-interaction-check
+    - name: Upload HTML comparison evidence
+      if: >-
+        always() && (steps.visual-probe.outputs.directory != '' ||
+        steps.visual-catalog.outcome == 'success' || steps.visual-catalog.outcome == 'failure')
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: html-chrome-fidelity
+        path: |
+          ${{ steps.visual-probe.outputs.directory }}
+          tmp/html-fidelity
+          !tmp/html-fidelity/**/test-build.jsonl
+          !tmp/html-fidelity/**/toc-test-build.jsonl
+        if-no-files-found: error
+
+    - name: Upload HTML interaction evidence
+      if: always() && (steps.visual-interaction.outcome == 'success' || steps.visual-interaction.outcome == 'failure')
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: html-chrome-interactions
+        path: tmp/html-interaction-suite
+        if-no-files-found: error

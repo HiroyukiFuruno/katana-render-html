@@ -134,12 +134,25 @@ impl HtmlLayoutRenderer {
         let (extra, expanded_width) =
             context.line_spacing(line, visible_line, &style, line_x, line_width);
         self.record_inline_fragment(line_x, line_y, expanded_width, style.line_height);
-        self.paint_text_line_with_word_spacing(
+        // 省略は描画だけに適用し、元の行の寸法と操作範囲を保つ。
+        let ellipsized = super::ellipsis::painted_line(
             visible_line,
+            line_width,
+            context.inline.x + context.inline.width - line_x,
+            &style,
+            context.inline,
+        );
+        let (text, width) = ellipsized
+            .as_ref()
+            .map_or((visible_line, line_width), |(text, width)| {
+                (text.as_str(), *width)
+            });
+        self.paint_text_line_with_word_spacing(
+            text,
             line_x,
             line_y + text_baseline_offset(visible_line, &style),
             &style,
-            line_width,
+            width,
             extra,
         );
     }
