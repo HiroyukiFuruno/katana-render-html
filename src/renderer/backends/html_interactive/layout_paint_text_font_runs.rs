@@ -10,11 +10,12 @@ pub(super) fn font_runs_markup(
     style: &CssStyle,
     runs: Option<Vec<HtmlPaintFontRun>>,
     x: f32,
+    adjusted_width: Option<f32>,
 ) -> (String, String) {
     match runs {
         None => single_run_markup(text, style, None),
         Some(runs) if runs.len() <= 1 => single_run_markup(text, style, runs.first()),
-        Some(runs) => multi_run_markup(style, runs, x),
+        Some(runs) => multi_run_markup(style, runs, x, adjusted_width),
     }
 }
 
@@ -66,22 +67,34 @@ pub(super) fn multi_run_markup(
     style: &CssStyle,
     runs: Vec<HtmlPaintFontRun>,
     origin_x: f32,
+    adjusted_width: Option<f32>,
 ) -> (String, String) {
     /* WHY: 明示xでusvgのtext chunkを分け、別faceの欠落glyphがLatin runまで置換するのを防ぐ。 */
     let mut prefix = String::new();
-    let content = bidi_runs::visual_font_runs(runs)
+    let runs = bidi_runs::visual_font_runs(runs);
+    let count = runs.len();
+    let mut offset = 0.0;
+    let content = runs
         .into_iter()
-        .map(|run| {
-            let x = if prefix.is_empty() {
-                0.0
-            } else {
-                super::super::super::text_metrics::text_width_at_inline_end(&prefix, style, false)
-                    + style.letter_spacing
-            };
-            let x = origin_x + x;
-            prefix.push_str(&run.text);
+        .enumerate()
+        .map(|(index, run)| {
+            let start = offset;
+            let x = origin_x + start;
+            // usvg は x を持つ各 tspan を独立に組む。次の起点と行末までの実測幅を渡す。
+            if index + 1 < count {
+                prefix.push_str(&run.text);
+                offset = super::super::super::text_metrics::text_width_at_inline_end(
+                    &prefix, style, false,
+                ) + style.letter_spacing;
+            } else if let Some(width) = adjusted_width {
+                offset = width;
+            }
+            let length = adjusted_width
+                .map(|_| offset - start)
+                .filter(|width| width.is_finite() && *width > 0.0)
+                .map_or_else(String::new, super::text_length);
             format!(
-                "<tspan x=\"{x}\" {}>{}</tspan>",
+                "<tspan x=\"{x}\" {}{length}>{}</tspan>",
                 resolved_run_markup(&run),
                 super::super::super::svg::escape_xml(&run.text)
             )

@@ -161,6 +161,10 @@ fn flow_items(children: &[HtmlDocumentNode]) -> Vec<&HtmlDocumentNode> {
 }
 
 fn balanced_column_height(total: f32, count: usize) -> f32 {
+    // 1列なら配分は不要。切り上げると次のブロックの開始位置がずれる。
+    if count == 1 {
+        return total.max(MIN_COLUMN_WIDTH);
+    }
     (total / count as f32).ceil().max(MIN_COLUMN_WIDTH)
 }
 
@@ -175,71 +179,5 @@ fn should_break_column(context: &ColumnBreakContext) -> bool {
 mod measurement_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn oversized_first_item_stays_in_the_first_column() {
-        assert!(!should_break_column(&break_context(
-            0, 2, 0.0, 300.0, 200.0
-        )));
-    }
-
-    #[test]
-    fn final_column_does_not_create_an_extra_column() {
-        assert!(!should_break_column(&break_context(
-            1, 2, 100.0, 100.0, 150.0
-        )));
-    }
-
-    #[test]
-    fn column_width_limits_count_and_distributes_gap() {
-        let mut style = CssStyle::browser_default();
-        style.apply("column-width", "100px");
-        style.apply("column-gap", "20px");
-        style.apply("column-count", "4");
-
-        assert_eq!(column_geometry(&style, 320.0), (2, 20.0, 150.0));
-    }
-
-    #[test]
-    fn invalid_negative_gap_uses_default_and_narrow_columns_keep_minimum_width() {
-        let mut style = CssStyle::browser_default();
-        style.apply("column-count", "3");
-        style.apply("column-gap", "-10px");
-
-        let (count, gap, width) = column_geometry(&style, 0.0);
-        assert_eq!((count, gap), (3, 16.0));
-        assert_eq!(width, MIN_COLUMN_WIDTH);
-    }
-
-    #[test]
-    fn flow_items_ignores_only_whitespace_text_nodes() {
-        let children = [
-            HtmlDocumentNode::Text(" \n\t".to_owned()),
-            HtmlDocumentNode::Text("content".to_owned()),
-        ];
-
-        assert_eq!(flow_items(&children).len(), 1);
-        assert!(
-            matches!(flow_items(&children)[0], HtmlDocumentNode::Text(text) if text == "content")
-        );
-    }
-
-    fn break_context(
-        column: usize,
-        count: usize,
-        current_y: f32,
-        item_height: f32,
-        column_height: f32,
-    ) -> ColumnBreakContext {
-        ColumnBreakContext {
-            column,
-            count,
-            current_y,
-            origin_y: 0.0,
-            item_height,
-            column_height,
-        }
-    }
-}
+#[path = "layout_multicolumn_geometry_tests.rs"]
+mod tests;

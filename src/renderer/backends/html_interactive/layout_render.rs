@@ -81,20 +81,23 @@ fn render_layout_body(
     let width = viewport
         .logical_width()
         .max(super::constants::MIN_LAYOUT_WIDTH);
-    let root_style = super::style::CssStyle::browser_default_for_viewport(
-        viewport.logical_width(),
-        viewport.logical_height(),
-    );
-    renderer.viewport_overflow = Some(super::layout_viewport_overflow::viewport_overflow_policy(
-        nodes,
-        &root_style,
-    ));
-    renderer.render_nodes(
+    let root_style =
+        super::style::CssStyle::document_root(viewport.logical_width(), viewport.logical_height());
+    let styles = super::layout_viewport_overflow::viewport_styles(nodes, &root_style);
+    renderer.viewport_overflow = Some(styles.overflow);
+    let gradient = styles
+        .background
+        .and_then(|background| background.prepare(renderer, &root_style));
+    let bottom = renderer.render_nodes(
         nodes,
         0.0,
         0.0,
         width,
         &root_style,
         super::types::DetailsContext::NONE,
-    )
+    );
+    if let Some(background) = gradient {
+        background.paint_gradient(renderer, root_style);
+    }
+    bottom
 }

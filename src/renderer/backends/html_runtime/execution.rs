@@ -1,9 +1,13 @@
 use super::script::HtmlTryCatchScope;
 use super::types::HtmlRuntimeError;
+use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use watchdog::{Batch, Timer};
+
+#[path = "execution_watchdog.rs"]
+mod watchdog;
 
 /* WHY: Host scheduling on slower supported CPUs must not turn ordinary layout
  * work into a false execution timeout; the budget still bounds untrusted scripts. */
@@ -13,7 +17,16 @@ const HOST_IO_TIMEOUT: Duration = Duration::from_secs(2);
 pub(super) struct ExecutionBudget {
     completion: mpsc::Sender<()>,
     timed_out: Arc<AtomicBool>,
-    timer: JoinHandle<()>,
+    timer: Timer,
+}
+
+pub(super) fn initialization_watchdog(
+    isolate: &mut crate::private_v8::OwnedIsolate,
+) -> impl Drop + use<> {
+    // セッションを開いたままでも初期化終了時に監視を回収する。
+    let batch = Rc::new(Batch::default());
+    isolate.set_slot(Rc::downgrade(&batch));
+    batch
 }
 
 impl ExecutionBudget {
@@ -29,7 +42,8 @@ impl ExecutionBudget {
         let terminate_execution = move || {
             isolate.terminate_execution();
         };
-        let timer = std::thread::spawn(move || {
+        let batch = scope.get_slot::<Weak<Batch>>().and_then(Weak::upgrade);
+        let timer = Timer::start(batch, move || {
             wait_for_timeout(
                 wait_for_completion,
                 host_io_active,
@@ -48,9 +62,7 @@ impl ExecutionBudget {
 
     pub(super) fn finish(self) -> Result<(), HtmlRuntimeError> {
         let _ = self.completion.send(());
-        self.timer
-            .join()
-            .map_err(|_| HtmlRuntimeError::ExecutionTimeout)?;
+        self.timer.finish()?;
         if self.timed_out.load(Ordering::SeqCst) {
             return Err(HtmlRuntimeError::ExecutionTimeout);
         }
@@ -121,71 +133,5 @@ fn account_elapsed_budget(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{ExecutionBudget, HtmlRuntimeError, wait_for_timeout};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, mpsc};
-    use std::time::Duration;
-
-    fn record_termination(terminated: Arc<AtomicBool>) -> impl Fn() + Send + 'static {
-        move || terminated.store(true, Ordering::SeqCst)
-    }
-
-    #[test]
-    fn watchdog_thread_failure_returns_execution_timeout() {
-        let (completion, receiver) = mpsc::channel();
-        let budget = ExecutionBudget {
-            completion,
-            timed_out: Arc::new(AtomicBool::new(false)),
-            timer: std::thread::spawn(move || {
-                let _ = receiver.recv();
-                std::panic::resume_unwind(Box::new("watchdog failure"));
-            }),
-        };
-
-        assert!(matches!(
-            budget.finish(),
-            Err(HtmlRuntimeError::ExecutionTimeout)
-        ));
-    }
-
-    #[test]
-    fn cancelled_owner_releases_watchdog_without_terminating_execution() {
-        let (owner, receiver) = mpsc::channel();
-        drop(owner);
-        let timed_out = Arc::new(AtomicBool::new(false));
-        let did_terminate = Arc::new(AtomicBool::new(false));
-
-        wait_for_timeout(
-            receiver,
-            Arc::new(AtomicBool::new(false)),
-            Arc::clone(&timed_out),
-            Duration::from_millis(5),
-            Duration::from_millis(5),
-            record_termination(Arc::clone(&did_terminate)),
-        );
-
-        assert!(!timed_out.load(Ordering::SeqCst));
-        assert!(!did_terminate.load(Ordering::SeqCst));
-    }
-
-    #[test]
-    fn host_io_pause_has_a_separate_finite_budget() {
-        let active = Arc::new(AtomicBool::new(true));
-        let timed_out = Arc::new(AtomicBool::new(false));
-        let did_terminate = Arc::new(AtomicBool::new(false));
-        let (_completion, receiver) = mpsc::channel();
-
-        wait_for_timeout(
-            receiver,
-            active,
-            Arc::clone(&timed_out),
-            Duration::from_secs(1),
-            Duration::from_millis(20),
-            record_termination(Arc::clone(&did_terminate)),
-        );
-
-        assert!(timed_out.load(Ordering::SeqCst));
-        assert!(did_terminate.load(Ordering::SeqCst));
-    }
-}
+#[path = "execution_tests.rs"]
+mod tests;

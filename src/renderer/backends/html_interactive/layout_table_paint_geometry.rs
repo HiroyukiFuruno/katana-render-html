@@ -2,7 +2,7 @@ use super::super::super::document::TablePlacement;
 use super::super::super::style::{CssStyle, CssVerticalAlign};
 use super::super::super::types::ElementBox;
 use super::super::super::types::TableCellLayout;
-use super::super::geometry::{table_cell_paint_bounds, table_track_extent};
+use super::super::geometry::table_track_extent;
 use super::super::table_border_spacing;
 
 pub(super) fn update_table_element_box(
@@ -79,12 +79,13 @@ pub(super) fn table_cell_layouts<'a>(
     placement: TablePlacement,
     column_widths: &[f32],
     row_heights: &[f32],
-    style: &CssStyle,
 ) -> (TableCellLayout<'a>, (f32, f32, f32, f32)) {
     let cell_layout = table_row_cell_layout(layout, placement, column_widths, row_heights);
-    let row_layout = TableCellLayout {
-        height: layout.height,
-        ..cell_layout
-    };
-    (cell_layout, table_cell_paint_bounds(&row_layout, style))
+    let row = (
+        cell_layout.x,
+        cell_layout.y,
+        cell_layout.width,
+        layout.height,
+    );
+    (cell_layout, row)
 }

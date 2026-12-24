@@ -1,5 +1,6 @@
 use super::layout::{DeferredPaint, HtmlLayoutRenderer};
 use super::style::{CssPosition, CssStyle};
+use super::types::OverflowClip;
 #[path = "layout_paint_context.rs"]
 mod context;
 #[path = "layout_paint_fragment.rs"]
@@ -46,16 +47,29 @@ impl HtmlLayoutRenderer {
         fragment: PaintFragment,
         z_index: i32,
         node_id: u64,
+        inset: Option<OverflowClip>,
     ) {
         let order = self.next_paint_order;
         self.next_paint_order += 1;
-        self.deferred_paint.push(DeferredPaint {
+        let mut paint = DeferredPaint {
             node_id,
             z_index,
             order,
             fragment,
             clips: Vec::new(),
-        });
+        };
+        if let Some(clip) = inset {
+            let id = self.define_inset_clip(clip);
+            apply_deferred_clip(
+                &mut paint,
+                node_id,
+                id,
+                self.ownership.paint_contexts.len() + 1,
+                &self.ownership.element_box_indices,
+                &self.element_boxes,
+            );
+        }
+        self.deferred_paint.push(paint);
     }
 
     pub(super) fn finish_deferred_paint(&mut self) {
@@ -101,11 +115,11 @@ mod tests {
         let foreground = renderer.svg.len();
         renderer.svg.push_str("foreground");
         let foreground_svg = renderer.svg.split_off(foreground);
-        renderer.defer_paint_fragment(PaintFragment::Svg(foreground_svg), 1, 1);
+        renderer.defer_paint_fragment(PaintFragment::Svg(foreground_svg), 1, 1, None);
         let negative = renderer.svg.len();
         renderer.svg.push_str("negative");
         let negative_svg = renderer.svg.split_off(negative);
-        renderer.defer_paint_fragment(PaintFragment::Svg(negative_svg), -1, 2);
+        renderer.defer_paint_fragment(PaintFragment::Svg(negative_svg), -1, 2, None);
 
         renderer.finish_deferred_paint();
 

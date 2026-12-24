@@ -11,7 +11,8 @@ impl HtmlLayoutRenderer {
     ) -> Option<usize> {
         let position_creates_context =
             matches!(style.position, CssPosition::Fixed | CssPosition::Sticky);
-        if !style.has_transform
+        if style.inset_clip.is_none()
+            && !style.has_transform
             && style.opacity >= 1.0
             && !position_creates_context
             && (style.position == CssPosition::Static || style.z_index.is_none())
@@ -81,6 +82,7 @@ impl HtmlLayoutRenderer {
         context
             .children
             .sort_by_key(|paint| (paint.z_index, paint.order));
+        let inset = self.inset_clip(element_box_start, node_id, style);
         let rotation =
             self.rotate_context_boxes(element_box_start, node_id, style.rotation_degrees);
         let mut background = self.svg.split_off(paint_start);
@@ -97,7 +99,7 @@ impl HtmlLayoutRenderer {
         } else {
             style.z_index.unwrap_or(0)
         };
-        self.defer_paint_fragment(fragment, z_index, node_id);
+        self.defer_paint_fragment(fragment, z_index, node_id, inset);
     }
 
     fn rotate_context_boxes(&mut self, start: usize, node_id: u64, degrees: f32) -> Option<String> {

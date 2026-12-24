@@ -1,3 +1,5 @@
+#[path = "layout_inset_clip.rs"]
+mod inset;
 use super::constants::BORDER_RADIUS_CORNER_COUNT;
 use super::layout::{DeferredAxisClip, HtmlLayoutRenderer};
 use super::layout_paint_order::apply_deferred_clip;
@@ -37,6 +39,28 @@ impl HtmlLayoutRenderer {
     }
 
     fn reserve_rect_clip(&mut self, index: usize, id: u64, clip: OverflowClip) -> u64 {
+        let definition = self.rect_clip_definition(id, clip, false);
+        self.svg.insert_str(
+            index,
+            &format!(r#"{definition}<g clip-path="url(#krr-clip-{id})">"#),
+        );
+        id
+    }
+
+    pub(super) fn define_inset_clip(&mut self, clip: OverflowClip) -> u64 {
+        let id = self.next_clip_id;
+        self.next_clip_id += 1;
+        let definition = self.rect_clip_definition(id, clip, true);
+        self.svg.push_str(&definition);
+        id
+    }
+
+    fn rect_clip_definition(&mut self, id: u64, clip: OverflowClip, inset: bool) -> String {
+        if inset && (clip.width == 0.0 || clip.height == 0.0) {
+            let empty = r#"<path d="M 0 0 Z"/>"#;
+            self.record_generated_clip(id, empty.to_string());
+            return format!(r#"<defs><clipPath id="krr-clip-{id}">{empty}</clipPath></defs>"#);
+        }
         let clip_shape = clip_shape(
             clip.x - self.scroll_x,
             clip.y,
@@ -46,13 +70,7 @@ impl HtmlLayoutRenderer {
             clip.corner_radii,
         );
         self.record_generated_clip(id, clip_shape.clone());
-        self.svg.insert_str(
-            index,
-            &format!(
-                r#"<defs><clipPath id="krr-clip-{id}">{clip_shape}</clipPath></defs><g clip-path="url(#krr-clip-{id})">"#,
-            ),
-        );
-        id
+        format!(r#"<defs><clipPath id="krr-clip-{id}">{clip_shape}</clipPath></defs>"#)
     }
 
     fn insert_clip_wrapper(&mut self, index: usize, id: u64) {

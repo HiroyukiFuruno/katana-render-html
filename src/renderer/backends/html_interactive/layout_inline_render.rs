@@ -1,6 +1,6 @@
 use super::super::super::html_document::HtmlDocumentNode;
 use super::super::layout::HtmlLayoutRenderer;
-use super::super::style::{CssPosition, CssStyle};
+use super::super::style::CssStyle;
 use super::super::types::DetailsContext;
 use super::InlineMeasurement;
 use super::floats::InlineFloat;
@@ -104,14 +104,8 @@ impl HtmlLayoutRenderer {
         following: &InlineFollowing<'_>,
     ) {
         let node_id = fragment.node_id;
-        let element_box_index = self.start_element_box(
-            node_id,
-            self.in_flow_positioning_context(),
-            true,
-            self.positioning_origin_node_id(node_id, CssPosition::Static),
-        );
+        let paint = self.begin_inline_paint(node_id, &fragment.style);
         let insertion = (inline.cursor_x, inline.y);
-        self.ownership.inline_fragment_owners.push(node_id);
         for index in visible_inline_indices(fragment.children) {
             self.render_inline_or_block_node(
                 fragment.children,
@@ -122,9 +116,7 @@ impl HtmlLayoutRenderer {
                 Some(following),
             );
         }
-        let popped_owner = self.ownership.inline_fragment_owners.pop();
-        debug_assert_eq!(popped_owner, Some(node_id));
-        self.finish_inline_flow_box(element_box_index, node_id, insertion, inline);
+        self.finish_inline_flow_box(paint, node_id, insertion, inline);
     }
 
     fn render_inline_text(

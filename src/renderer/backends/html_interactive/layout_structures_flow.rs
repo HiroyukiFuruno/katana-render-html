@@ -62,19 +62,14 @@ impl HtmlLayoutRenderer {
 
 pub(super) fn list_marker_style(children: &[HtmlDocumentNode], style: &CssStyle) -> CssStyle {
     let mut marker_style = style.clone();
+    // 順序付きリストの番号だけに等幅数字を使い、本文と著者指定は保持する。
+    if marker_style.font_feature_settings.is_none() {
+        marker_style.font_feature_settings = Some(r#""tnum" 1"#.into());
+    }
     if let [HtmlDocumentNode::Text(text)] = children
         && marker_style.text_baseline_offset.is_none()
     {
-        marker_style.text_baseline_offset =
-            crate::markdown::svg_rasterize::SvgRasterizeOps::html_text_baseline_for_text(
-                text,
-                style.used_font_family(),
-                style.font_size,
-                style.font_weight,
-                style.italic,
-                style.line_height,
-                style.normal_line_height,
-            );
+        marker_style.text_baseline_offset = style.line_baseline(text);
     }
     marker_style
 }
@@ -84,5 +79,21 @@ fn list_marker(ordered: bool, index: usize) -> String {
         format!("{index}.")
     } else {
         "•".to_string()
+    }
+}
+
+#[cfg(test)]
+mod marker_tests {
+    use super::{CssStyle, list_marker_style};
+
+    #[test]
+    fn numbering_uses_tabular_digits_without_changing_body_or_authored_features() {
+        let mut body = CssStyle::browser_default();
+        let marker = list_marker_style(&[], &body);
+        assert_eq!(marker.font_feature_settings.as_deref(), Some(r#""tnum" 1"#));
+        assert_eq!(body.font_feature_settings, None);
+        body.font_feature_settings = Some(r#""tnum" 0"#.into());
+        let custom = list_marker_style(&[], &body);
+        assert_eq!(custom.font_feature_settings, body.font_feature_settings);
     }
 }

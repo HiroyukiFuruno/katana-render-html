@@ -75,3 +75,77 @@ fn merge_missing_error_and_drop_counters_does_not_turn_them_into_zero() {
         &super::catalog_font_provenance(&merged)
     ));
 }
+
+#[test]
+fn catalog_font_provenance_keeps_distinct_faces_sharing_one_physical_file() {
+    let audit = dual_face_audit();
+    let records = super::catalog_font_provenance(&audit);
+    assert_eq!(records.as_array().map(Vec::len), Some(2));
+    for (family, source, face_id, glyph_count) in [
+        ("Hiragino Kaku Gothic ProN", "File", "file-face-0", 2_u64),
+        (
+            "__krr_native_html_face_0",
+            "SharedFile",
+            "shared-face-0",
+            1_u64,
+        ),
+    ] {
+        let record = records
+            .as_array()
+            .and_then(|records| records.iter().find(|record| record["family"] == family))
+            .expect("face record");
+        assert_eq!(record["source"], source);
+        assert_eq!(record["filePath"], audit["faces"][0]["path"]);
+        assert_eq!(record["faceIndex"], 0);
+        assert_eq!(record["fileSha256"], audit["faces"][0]["bytes_sha256"]);
+        assert_eq!(record["layoutRuns"][0]["faceId"], face_id);
+        assert_eq!(record["layoutRuns"][0]["glyphCount"], glyph_count);
+    }
+    assert!(super::catalog_font_audit_complete(&audit, &records));
+}
+
+#[test]
+fn catalog_font_provenance_rejects_conflicting_face_identity_or_file_bytes() {
+    let mut same_face = dual_face_audit();
+    same_face["finalGlyphTrees"][0]["faces"][1]["faceId"] = json!("file-face-0");
+    assert_font_audit_is_rejected(same_face);
+
+    let mut different_bytes = dual_face_audit();
+    different_bytes["finalGlyphTrees"][0]["faces"][1]["source"]["bytes_sha256"] =
+        json!("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    different_bytes["faces"][1]["bytes_sha256"] =
+        json!("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+    assert_font_audit_is_rejected(different_bytes);
+
+    let mut unbound = dual_face_audit();
+    unbound["finalGlyphTrees"][0]["textSpans"][1]["faces"] = json!([]);
+    assert_font_audit_is_rejected(unbound);
+
+    let mut ambiguous = dual_face_audit();
+    ambiguous["finalGlyphTrees"][0]["faces"][1]["source"]["kind"] = json!("File");
+    assert_font_audit_is_rejected(ambiguous);
+}
+
+fn dual_face_audit() -> serde_json::Value {
+    let file = dual_face_source("File", "Hiragino Kaku Gothic ProN");
+    let shared = dual_face_source("SharedFile", "__krr_native_html_face_0");
+    json!({
+        "faces":[file.clone(), shared.clone()], "errors":[], "dropped":0,
+        "finalGlyphTrees":[{"paintCall":1,"treePath":"root","faces":[
+            {"identity":"physical_verified","glyphCount":2,"faceId":"file-face-0","source":file},
+            {"identity":"physical_verified","glyphCount":1,"faceId":"shared-face-0","source":shared}
+        ],"textSpans":[
+            {"faces":[{"faceId":"file-face-0","glyphCount":2,"effectiveVariations":[],"derivedAppliedDesignCoordinates":[],"normalizedCoords":[]}],"layoutVariations":[]},
+            {"faces":[{"faceId":"shared-face-0","glyphCount":1,"effectiveVariations":[],"derivedAppliedDesignCoordinates":[],"normalizedCoords":[]}],"layoutVariations":[{"tag":"wght","value":500.0}]}
+        ]}],
+        "finalGlyphErrors":[], "finalGlyphDropped":0, "finalGlyphPaintCalls":1
+    })
+}
+
+fn dual_face_source(kind: &str, family: &str) -> serde_json::Value {
+    json!({
+        "kind":kind, "path":super::fixture_absolute_font_path(),
+        "bytes_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "index":0, "families":[family]
+    })
+}

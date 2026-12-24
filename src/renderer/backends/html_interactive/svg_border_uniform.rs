@@ -1,4 +1,6 @@
-use super::super::super::style::CssStyle;
+use super::super::super::style::{CssBorderStyle, CssStyle};
+#[path = "svg_border_dashed.rs"]
+mod dashed;
 use super::super::escape_xml;
 
 fn uniform_edges_match(style: &CssStyle, width: f32, color: &str) -> bool {
@@ -22,12 +24,6 @@ fn uniform_edges_match(style: &CssStyle, width: f32, color: &str) -> bool {
         && widths.iter().all(|edge| *edge == width)
         && colors.iter().all(|edge| *edge == Some(color))
         && side_styles.iter().all(|edge| *edge == top_style)
-        && style.border_top_dasharray() == style.border_right_dasharray()
-        && style.border_top_dasharray() == style.border_bottom_dasharray()
-        && style.border_top_dasharray() == style.border_left_dasharray()
-        && style.border_top_dotted() == style.border_right_dotted()
-        && style.border_top_dotted() == style.border_bottom_dotted()
-        && style.border_top_dotted() == style.border_left_dotted()
 }
 
 pub(super) fn uniform_edge_style(style: &CssStyle) -> Option<CssStyle> {
@@ -42,19 +38,6 @@ pub(super) fn uniform_edge_style(style: &CssStyle) -> Option<CssStyle> {
     uniform.border_style = top_style;
     uniform.border_width = width;
     Some(uniform)
-}
-
-fn border_dash_attribute(style: &CssStyle) -> String {
-    style.border_dasharray().map_or_else(String::new, |value| {
-        format!(
-            r#" stroke-dasharray="{value}"{}"#,
-            if style.border_style_is_dotted() {
-                r#" stroke-linecap="round""#
-            } else {
-                ""
-            }
-        )
-    })
 }
 
 struct UniformBorderGeometry<'a> {
@@ -110,7 +93,27 @@ fn append_uniform_border_inner(
     let Some(geometry) = uniform_geometry(style, size.0, size.1) else {
         return;
     };
-    let dash = border_dash_attribute(style);
+    let path = super::pattern::StrokePath::Rect {
+        width: geometry.painted_width,
+        height: geometry.painted_height,
+        radius: geometry.radius,
+    };
+    let dash = path.attribute(style.border_style, geometry.border_width);
+    if style.border_style == CssBorderStyle::Dashed
+        && !dash.is_empty()
+        && geometry.origin_inset.fract() != 0.0
+        && geometry.radius.0 > 0.0
+        && geometry.radius.1 > 0.0
+    {
+        dashed::append(
+            svg,
+            origin,
+            &geometry,
+            &dash,
+            path.length(geometry.border_width),
+        );
+        return;
+    }
     append_uniform_rect(svg, origin, geometry, &dash);
 }
 

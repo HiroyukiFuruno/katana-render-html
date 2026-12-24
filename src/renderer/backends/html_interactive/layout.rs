@@ -3,18 +3,20 @@ mod initialization;
 
 use super::super::html_browser::HtmlBrowserViewport;
 use super::layout_measurement_cache::FlowMeasurementCache;
-use super::layout_paint_order::{PaintClip, PaintFragment};
+#[path = "layout_deferred_paint.rs"]
+mod deferred;
 use super::layout_viewport_overflow::HtmlViewportOverflowPolicy;
+use super::raster_identity::GeneratedText;
 use super::types::{ElementBox, HitTarget, LayoutResult};
-use crate::markdown::svg_rasterize::{
-    GeneratedClip, GeneratedClipProvenance, GeneratedHtmlTextProvenance,
-};
+use crate::markdown::svg_rasterize::{GeneratedClip, GeneratedClipProvenance};
+pub(super) use deferred::{DeferredAxisClip, DeferredPaint, StackingPaintContext};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 #[derive(Default)]
 pub(super) struct HtmlLayoutRenderer {
     pub(super) scroll_x: f32,
     pub(super) scroll_y: f32,
+    pub(super) canvas_background_owner: Option<u64>,
     pub(super) viewport_overflow: Option<HtmlViewportOverflowPolicy>,
     pub(super) svg: String,
     pub(super) hit_targets: Vec<HitTarget>,
@@ -24,12 +26,13 @@ pub(super) struct HtmlLayoutRenderer {
     pub(super) input_author_frame_sources: HashMap<u64, String>,
     pub(super) focused_input: Option<u64>,
     pub(super) layout_error: Option<String>,
+    pub(super) device_scale_factor: f32,
     pub(super) viewport_height: f32,
     pub(super) viewport_width: f32,
     pub(super) vertical_inline_limit: Option<f32>,
     pub(super) next_clip_id: u64,
     pub(super) generated_clip_provenance: GeneratedClipProvenance,
-    pub(super) generated_html_text_provenance: GeneratedHtmlTextProvenance,
+    pub(super) generated_html_text_provenance: GeneratedText,
     pub(super) next_gradient_id: u64,
     pub(super) ownership: LayoutOwnership,
     pub(super) clickable_nodes: std::collections::HashSet<u64>,
@@ -46,28 +49,6 @@ pub(super) struct PremeasuredAutoContainerHeight {
     pub(super) owner_node_id: u64,
     pub(super) box_width: f32,
     pub(super) height: Option<f32>,
-}
-
-pub(super) struct DeferredPaint {
-    pub(super) node_id: u64,
-    pub(super) z_index: i32,
-    pub(super) order: u64,
-    pub(super) fragment: PaintFragment,
-    pub(super) clips: Vec<PaintClip>,
-}
-
-pub(super) struct DeferredAxisClip {
-    pub(super) id: u64,
-    pub(super) owner_node_id: u64,
-    pub(super) source_owner: (f32, f32, f32, f32),
-    pub(super) clip: super::types::OverflowClip,
-}
-
-pub(super) struct StackingPaintContext {
-    pub(super) node_id: u64,
-    pub(super) deferred_start: usize,
-    pub(super) background_len: usize,
-    pub(super) children: Vec<DeferredPaint>,
 }
 
 #[derive(Clone, Copy)]

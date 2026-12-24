@@ -1,7 +1,7 @@
 [package]
 name = "katana-render-html"
 autotests = false
-version = "0.4.26"
+version = "0.4.27"
 edition = "2024"
 rust-version = "1.96.0"
 license = "MIT"
@@ -43,9 +43,9 @@ path = "tests/html_consumer.rs"
 
 [dependencies]
 katana-js-runtime = "0.1.2"
-katana-render-contract = "=0.1.0"
-katana-render-support = "=0.1.0"
-katana-svg-engine = "=0.4.39"
+katana-render-contract = "0.1.0"
+katana-render-support = "0.1.0"
+katana-svg-engine = "0.4.50"
 base64 = "0.23"
 cssparser = "0.38"
 cssparser-color = "0.6.0"
@@ -60,9 +60,9 @@ percent-encoding = "2.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-simplecss = "=0.2.2"
-svgtypes = "=0.16.2"
-taffy = { version = "0.16.1", default-features = false, features = ["std", "taffy_tree", "block_layout", "flexbox", "grid", "content_size", "parse"] }
+simplecss = "0.2.2"
+svgtypes = "0.16.2"
+taffy = { version = "0.17.0", default-features = false, features = ["std", "taffy_tree", "block_layout", "flexbox", "grid", "content_size", "parse"] }
 tendril = "0.5"
 thiserror = "2"
 tiny-skia = "0.12"
@@ -79,21 +79,21 @@ xmltree = "0.12"
 nix = { version = "0.32.0", default-features = false, features = ["fs", "mount", "resource"] }
 
 [dev-dependencies]
-katana-render-support = { version = "=0.1.0", features = ["test-support"] }
+katana-render-support = { version = "0.1.0", features = ["test-support"] }
 katana-js-runtime = { version = "0.1.2", features = ["test-support"] }
 roxmltree = "0.21.3"
 rstest = { version = "0.29.1", default-features = false }
 rustybuzz = "0.20.1"
-katana-svg-engine = { version = "=0.4.39", features = ["test-support"] }
-tempfile = "=3.27.0"
+katana-svg-engine = { version = "0.4.50", features = ["test-support"] }
+tempfile = "3.27.0"
 
 [target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dev-dependencies]
-skia-safe = { version = "=0.158.0", default-features = false, features = ["binary-cache", "pdf"] }
+skia-safe = { version = "0.159.0", default-features = false, features = ["binary-cache", "pdf"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-core-foundation = "=0.10.1"
-core-text = "=22.0.0"
-katana-diagram-bridge = { version = "=0.1.13", features = ["test-support"] }
-read-fonts = { version = "=0.47.0", default-features = false }
-objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFString", "CFURL"] }
-objc2-core-text = { version = "=0.3.2", default-features = false, features = ["CTFont", "CTFontDescriptor", "CTFontManager", "CTFontTraits", "objc2-core-graphics"] }
+core-foundation = "0.10.1"
+core-text = "22.0.0"
+katana-diagram-bridge = { version = "0.1.24", features = ["test-support"] }
+read-fonts = { version = "0.47.0", default-features = false }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFString", "CFURL"] }
+objc2-core-text = { version = "0.3.2", default-features = false, features = ["CTFont", "CTFontDescriptor", "CTFontManager", "CTFontTraits", "objc2-core-graphics"] }

@@ -1,5 +1,18 @@
 import { spawnSync } from "node:child_process";
-import type { ImageSize, ScoreReport } from "./reference-capture-types";
+
+export interface ImageSize {
+  width: number;
+  height: number;
+}
+
+export interface ScoreReport {
+  score: number;
+  rmseScore: number;
+  maeScore: number;
+  minScore: number;
+  passed: boolean;
+  dimensions: ImageSize;
+}
 
 export function parseMetricOutput(value: string): number {
   const match = value.match(/\(([-+]?\d*\.?\d+(?:e[-+]?\d+)?)\)/i);

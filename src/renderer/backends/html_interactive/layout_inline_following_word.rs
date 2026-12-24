@@ -1,7 +1,7 @@
 use super::super::super::document::{WrappedTextLine, wrap_text_with_initial_width_metadata};
 use super::{
     CssStyle, HashSet, HtmlDocumentNode, InlineFollowing, inline_flow_fragment,
-    is_hidden_inline_node,
+    skips_inline_metrics,
 };
 
 #[cfg(test)]
@@ -59,7 +59,7 @@ fn run_word(
     width: f32,
 ) -> Word {
     for node in nodes {
-        if is_hidden_inline_node(node) {
+        if skips_inline_metrics(node, inherited) {
             continue;
         }
         let result = match node {

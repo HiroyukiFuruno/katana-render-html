@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -9,15 +11,38 @@ import html_performance_source_reuse as reuse
 
 class PublicationGateSourceReuseTest(unittest.TestCase):
     def test_workflow_hash_pair_matches_the_checked_in_pin_change(self) -> None:
-        workflow = Path(__file__).resolve().parents[2] / reuse.PUBLICATION_WORKFLOW
-        current = workflow.read_bytes()
+        root = Path(__file__).resolve().parents[2]
+        workflow = reuse.PUBLICATION_WORKFLOW
+
+        def historical(revision: str) -> bytes:
+            return subprocess.check_output([
+                "git", "--no-replace-objects", "-C", str(root), "show", revision + ":" + workflow,
+            ])
+
+        # 過去の再利用許可は当時の2つの実ファイルに限定する。
+        previous = historical(reuse.PUBLICATION_MEASURED_HEAD)
+        current = historical("cf49b88a043086f2745f4b8430c863eb4a6940da")
         new = b"43869dc7503b3212cf2e4fb6a0dc77688b51cec3"
         old = b"2765ac952d87cb28230fb8e02e18b4899d649bcb"
         self.assertEqual(current.count(new), 1)
-        previous = current.replace(new, old, 1)
+        self.assertEqual(previous, current.replace(new, old, 1))
         self.assertEqual(
             tuple(hashlib.sha256(data).hexdigest() for data in (previous, current)),
             reuse.PUBLICATION_SOURCE_HASHES[reuse.PUBLICATION_WORKFLOW],
+        )
+
+    def test_current_publication_and_validation_use_the_same_action(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / reuse.PUBLICATION_WORKFLOW).read_bytes()
+        deps = json.loads((root / "package.json").read_bytes())["devDependencies"]
+        source = deps["katana-render-validation"]
+        self.assertRegex(source, r"^github:HiroyukiFuruno/katana-render-validation#[0-9a-f]{40}$")
+        action = b"HiroyukiFuruno/katana-render-validation/.github/actions/publish-crates@"
+        revision = source.split("#")[1].encode("ascii")
+        self.assertEqual(workflow.count(action), 1)
+        self.assertIn(b"- uses: " + action + revision, [line.strip() for line in workflow.splitlines()])
+        self.assertNotIn(
+            hashlib.sha256(workflow).hexdigest(), reuse.PUBLICATION_SOURCE_HASHES[reuse.PUBLICATION_WORKFLOW],
         )
 
     def test_requires_the_exact_workflow_only_release_cohort(self) -> None:

@@ -18,8 +18,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     v8::scope!(let hs, isolate);
     let context = v8::Context::new(hs, Default::default());
     let scope = &mut v8::ContextScope::new(hs, context);
-    let text = v8::String::new(scope, &source).unwrap();
-    let name = v8::String::new(scope, "krr-html-dom-bootstrap").unwrap();
+    let text = v8::String::new(scope, &source).ok_or("DOM source allocation failed")?;
+    let name =
+        v8::String::new(scope, "krr-html-dom-bootstrap").ok_or("origin allocation failed")?;
     let origin = v8::ScriptOrigin::new(
         scope,
         name.into(),
@@ -37,14 +38,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let script = v8::script_compiler::compile(
         scope,
         &mut input,
-        v8::script_compiler::CompileOptions::EagerCompile,
+        // 開くたびに未使用のDOM関数まで復元すると、再表示時の常駐メモリが増える。
+        v8::script_compiler::CompileOptions::NoCompileOptions,
         v8::script_compiler::NoCacheReason::NoReason,
     )
-    .unwrap();
+    .ok_or("DOM bootstrap compilation failed")?;
     let cache = script
         .get_unbound_script(scope)
         .create_code_cache()
-        .unwrap();
+        .ok_or("DOM code cache generation failed")?;
     let mut output = v8::script_compiler::cached_data_version_tag()
         .to_le_bytes()
         .to_vec();

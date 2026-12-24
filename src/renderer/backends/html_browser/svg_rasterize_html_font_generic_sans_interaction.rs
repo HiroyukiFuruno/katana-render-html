@@ -21,7 +21,16 @@ const MAX_SERIALIZED_EVENT_BYTES: usize = 4096;
 pub(super) type RasterObserverScope = FontRasterObservationScope;
 
 pub(super) fn interaction_session() -> Result<HtmlBrowserSession, String> {
-    let source = HtmlBrowserSource::new(FIXTURE, "https://example.test/interaction-fidelity.html")
+    session_from_fixture(FIXTURE)
+}
+
+// 既知書体だけを使う診断では文書言語を明示し、端末の優先言語による汎用書体の展開と分離する。
+fn generic_sans_fixture() -> String {
+    FIXTURE.replacen("<!doctype html>", "<!doctype html><html lang=en>", 1)
+}
+
+fn session_from_fixture(html: &str) -> Result<HtmlBrowserSession, String> {
+    let source = HtmlBrowserSource::new(html, "https://example.test/interaction-fidelity.html")
         .map_err(browser_error_message)?;
     let viewport = HtmlBrowserViewport::new(VIEWPORT_WIDTH, VIEWPORT_HEIGHT, 1.0)
         .map_err(browser_error_message)?;
@@ -72,24 +81,25 @@ pub(super) fn record_raster_phase(
     session: &HtmlBrowserSession,
     observer: &RasterObserverScope,
     phase: &str,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let frame = session.latest_frame().ok_or("fixture produced no frame")?;
     validate_raster_frame(frame)?;
     let snapshot: FontRasterObservation = observer.snapshot();
     if snapshot.events().is_empty() {
         return Err("actual raster observer recorded no events".to_string());
     }
+    let digest = frame_pixel_sha(frame);
     println!(
         "KRR_RASTER_FONT_ROUTES {}",
         serde_json::json!({
             "phase": phase, "retainedEvents": snapshot.events(), "dropped": snapshot.dropped(),
             "maxEvents": MAX_RASTER_EVENTS, "maxSerializedEventBytes": MAX_SERIALIZED_EVENT_BYTES,
             "generation": frame.generation, "width": frame.viewport.width, "height": frame.viewport.height,
-            "rgbaBytes": frame.pixels.len(), "pixelSha256": frame_pixel_sha(frame),
+            "rgbaBytes": frame.pixels.len(), "pixelSha256": digest,
             "physicalPixelsPersisted": false, "timingAcceptance": false,
         })
     );
-    Ok(())
+    Ok(digest)
 }
 #[path = "svg_rasterize_html_font_generic_sans_frame_support.rs"]
 mod frame_support;
@@ -111,7 +121,7 @@ fn print_initial_frame(frame: &HtmlBrowserFrame, pixel_sha256: &str, decision_co
 fn real_interaction_fixture_initial_generic_sans_layout_uses_known_only() -> Result<(), String> {
     assert!(FIXTURE.contains("font: 16px sans-serif"));
     let mut session = with_known_generic_sans_interaction(|| {
-        let session = interaction_session()?;
+        let session = session_from_fixture(&generic_sans_fixture())?;
         assert!(session.latest_frame().is_some());
         Ok(session)
     })?;
@@ -139,14 +149,18 @@ fn real_interaction_fixture_cold_initial_records_retained_font_decisions() -> Re
 #[test]
 fn real_interaction_initial_and_cache_warm_records_retained_raster_font_routes()
 -> Result<(), String> {
+    let mut first_frame = None;
     for phase in ["initial_session", "cache_warm_second_session"] {
         // 実描画の選択だけを観測するため、DB取得や人工SVGを事前に実行しない。
         let observer = RasterObserverScope::enter();
         let mut session = interaction_session()?;
         let result = record_raster_phase(&session, &observer, phase);
         let closed = session.close().map_err(|error| error.to_string());
-        result?;
+        let digest = result?;
         closed?;
+        if let Some(previous) = first_frame.replace(digest.clone()) {
+            assert_eq!(digest, previous, "cache changed the fixture pixels");
+        }
     }
     Ok(())
 }

@@ -1,38 +1,42 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { type CaptureBrowser, createCaptureBrowser } from "./reference-capture-browser";
-import { compareImages, writeDiff } from "./reference-capture-image";
-import {
-  assertExpectedInputSha,
-  assertInputUnchanged,
-  parseOptions,
-  sha256File,
-} from "./reference-capture-options";
-import type { CaptureOptions, ScoreReport } from "./reference-capture-types";
+import { type CaptureBrowser, createCaptureBrowser } from "./reference-browser";
+import { type CaptureOptions, parseOptions } from "./reference-capture-options";
+import { compareImages, type ScoreReport, writeDiff } from "./reference-image-metrics";
 
 export {
-  assertNoFailedAssets,
-  type CaptureBrowser,
-  collectFailedAssetResponses,
-  createCaptureBrowser,
-  failedAssetUrls,
-  waitForAssets,
-} from "./reference-capture-browser";
-export { compareImages, parseMetricOutput, scoreFromErrors } from "./reference-capture-image";
+  assertNoFailedAssets, collectFailedAssetResponses, failedAssetUrls, type ImageFailurePolicy, waitForAssets,
+} from "./reference-assets";
+export { type CaptureBrowser, createCaptureBrowser } from "./reference-browser";
+export { type CaptureMode, type CaptureOptions, parseOptions } from "./reference-capture-options";
 export {
-  assertExactlyOneReportedInputSha,
-  assertExpectedInputSha,
-  assertInputUnchanged,
-  parseOptions,
-  sha256File,
-} from "./reference-capture-options";
-export type {
-  CaptureMode,
-  CaptureOptions,
-  ImageFailurePolicy,
-  ImageSize,
-  ScoreReport,
-} from "./reference-capture-types";
+  compareImages, type ImageSize, parseMetricOutput, type ScoreReport, scoreFromErrors,
+} from "./reference-image-metrics";
+
+export function sha256File(filePath: string): string {
+  return createHash("sha256").update(fs.readFileSync(filePath)).digest("hex");
+}
+
+export function assertInputUnchanged(before: string, after: string): void {
+  if (before !== after) throw new Error("HTML input changed while capture was running");
+}
+
+export function assertExpectedInputSha(expected: string | undefined, actual: string): void {
+  if (expected !== undefined && expected !== actual) {
+    throw new Error(`HTML input SHA changed: expected ${expected}, got ${actual}`);
+  }
+}
+
+export function assertExactlyOneReportedInputSha(output: string, expected: string): string {
+  const matches = [...output.matchAll(/source_sha256=([0-9a-f]{64})\b/gi)];
+  const actual = matches[0]?.[1]?.toLowerCase();
+  if (matches.length !== 1 || actual === undefined) {
+    throw new Error("KRR probe did not report exactly one source SHA");
+  }
+  assertExpectedInputSha(expected, actual);
+  return actual;
+}
 
 function validateCaptureInputs(options: CaptureOptions): string {
   if (!fs.existsSync(options.htmlPath))

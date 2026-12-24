@@ -22,14 +22,47 @@ pub(super) fn input_display_value<'a>(
     value: &'a str,
     style: &CssStyle,
 ) -> (&'a str, CssStyle) {
-    if !value.is_empty() {
-        return (value, style.clone());
-    }
-    let Some(placeholder) = attribute(attributes, "placeholder") else {
-        return (value, style.clone());
+    let mut paint = style.clone();
+    let text = if value.is_empty()
+        && let Some(hint) = attribute(attributes, "placeholder")
+    {
+        paint.color = "#757575".to_string();
+        hint
+    } else {
+        value
     };
-    let mut placeholder_style = style.clone();
-    placeholder_style.color = "#9ca3af".to_string();
-    placeholder_style.italic = true;
-    (placeholder, placeholder_style)
+    if !text.is_empty()
+        && style.normal_line_height
+        && let Some((above, below)) = style.line_metrics(text)
+    {
+        paint.line_height = (above + below).round();
+    }
+    (text, paint)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn placeholder_uses_control_typography_and_preserves_entered_text() {
+        let style = CssStyle::browser_default();
+        let attrs = [("placeholder".to_string(), "入力してください".to_string())];
+        let (hint, paint) = input_display_value(&attrs, "", &style);
+        assert_eq!(hint, "入力してください");
+        assert_eq!(paint.color, "#757575");
+        assert_eq!(paint.italic, style.italic);
+        let (entered, paint) = input_display_value(&attrs, "山田", &style);
+        assert_eq!(entered, "山田");
+        assert_eq!(paint.color, style.color);
+        let (_, hint_style) = input_display_value(&attrs, "", &style);
+        let (_, typed_style) = input_display_value(&[], hint, &style);
+        assert_eq!(typed_style.line_height, hint_style.line_height);
+        let mut fixed = style.clone();
+        fixed.normal_line_height = false;
+        fixed.line_height = 31.0;
+        assert_eq!(
+            input_display_value(&attrs, hint, &fixed).1.line_height,
+            31.0
+        );
+    }
 }

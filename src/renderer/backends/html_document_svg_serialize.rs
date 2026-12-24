@@ -9,7 +9,14 @@ pub(in crate::renderer::backends) fn serialize_embedded_svg(
     variable_overrides: &HashMap<usize, Vec<String>>,
 ) -> String {
     let mut output = String::new();
-    serialize_svg_node(node, &mut output, true, root_style, variable_overrides);
+    serialize_svg_node(
+        node,
+        &mut output,
+        true,
+        root_style,
+        variable_overrides,
+        None,
+    );
     output
 }
 
@@ -19,6 +26,7 @@ fn serialize_svg_node(
     root: bool,
     root_style: Option<&str>,
     variable_overrides: &HashMap<usize, Vec<String>>,
+    baselines: Option<&super::flex_label::Baselines>,
 ) {
     match &node.data {
         NodeData::Text { contents } => output.push_str(&super::escape_xml_text(&contents.borrow())),
@@ -31,10 +39,28 @@ fn serialize_svg_node(
                 .get(&pointer)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
-            serialize_svg_attributes(&attrs.borrow(), output, root, root_style, overrides);
+            serialize_svg_attributes(
+                &attrs.borrow(),
+                output,
+                root,
+                root_style,
+                overrides,
+                name.ns.as_str() == "http://www.w3.org/2000/svg",
+                baselines.and_then(|values| values.get(&pointer)).copied(),
+            );
             output.push('>');
+            let label = (tag == "switch")
+                .then(|| super::flex_label::baselines(node))
+                .flatten();
             for child in node.children.borrow().iter() {
-                serialize_svg_node(child, output, false, None, variable_overrides);
+                serialize_svg_node(
+                    child,
+                    output,
+                    false,
+                    None,
+                    variable_overrides,
+                    label.as_ref().or(baselines),
+                );
             }
             output.push_str("</");
             output.push_str(&tag);
@@ -50,26 +76,36 @@ fn serialize_svg_attributes(
     root: bool,
     root_style: Option<&str>,
     variable_overrides: &[String],
+    svg_namespace: bool,
+    baseline: Option<f64>,
 ) {
-    let has_xmlns = serialize_source_attributes(attributes, output, root, variable_overrides);
-    if root {
-        super::serialize_root_attributes(output, root_style, has_xmlns);
-    }
-}
-
-fn serialize_source_attributes(
-    attributes: &[Attribute],
-    output: &mut String,
-    root: bool,
-    variable_overrides: &[String],
-) -> bool {
     let mut has_xmlns = false;
     for attribute in attributes {
+        if let Some(y) = baseline
+            && attribute.name.ns.is_empty()
+            && attribute.name.local.as_str() == "y"
+        {
+            super::push_svg_attribute(output, "y", &y.to_string());
+            continue;
+        }
+        // SVG 2で廃止された条件をSVG 1.1の描画器に渡すと、switchの代替表示が選ばれる。
+        if svg_namespace
+            && attribute.name.ns.is_empty()
+            && attribute
+                .name
+                .local
+                .as_str()
+                .eq_ignore_ascii_case("requiredFeatures")
+        {
+            continue;
+        }
         has_xmlns |= attribute.name.local.as_str().eq_ignore_ascii_case("xmlns");
         serialize_source_attribute(attribute, output, root, variable_overrides);
     }
     serialize_variable_overrides(attributes, output, root, variable_overrides);
-    has_xmlns
+    if root {
+        super::serialize_root_attributes(output, root_style, has_xmlns);
+    }
 }
 
 fn serialize_source_attribute(

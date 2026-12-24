@@ -37,7 +37,6 @@ impl HtmlLayoutRenderer {
             measured_cell.placement,
             column_widths,
             row_heights,
-            &style,
         );
         let content_offset = measured_cell_content_offset(measured_cell, &cell_layout, &style);
         self.render_table_cell(
@@ -58,7 +57,8 @@ impl HtmlLayoutRenderer {
         row_bounds: (f32, f32, f32, f32),
     ) {
         let (group_style, row_style, style) = styles;
-        let bounds = paint_table_cell(self, &layout, style);
+        paint_table_cell(self, &layout, style);
+        let bounds = (layout.x, layout.y, layout.width, layout.height);
         self.record_table_element_boxes(cell, group_style, row_style, style, bounds, row_bounds);
         render_table_cell_content(self, cell, &layout, content_offset, style);
     }
@@ -142,10 +142,9 @@ fn paint_table_cell(
     renderer: &mut HtmlLayoutRenderer,
     layout: &TableCellLayout<'_>,
     style: &CssStyle,
-) -> (f32, f32, f32, f32) {
+) {
     let bounds = table_cell_paint_bounds(layout, style);
     renderer.paint_box(bounds.0, bounds.1, bounds.2, bounds.3, style);
-    bounds
 }
 
 fn render_table_cell_content(

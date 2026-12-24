@@ -31,6 +31,11 @@ impl CssStyle {
         let name = normalized_property_name(name);
         let value = value.trim().to_ascii_lowercase();
         match name.as_ref() {
+            "text-overflow" => match value.as_str() {
+                "ellipsis" => self.text_overflow_ellipsis = true,
+                "clip" | "initial" | "unset" => self.text_overflow_ellipsis = false,
+                _ => {}
+            },
             "writing-mode" => match value.as_str() {
                 "horizontal-tb" | "initial" => {
                     self.text_flow.writing_mode = CssWritingMode::HorizontalTb

@@ -5,7 +5,12 @@ use super::svg::escape_xml;
 use super::types::ControlLayout;
 
 const SUMMARY_MARKER_SIZE: f32 = 8.0;
-const SUMMARY_MARKER_TEXT_GAP: f32 = 6.0;
+// 開閉マーカーの幅と後続の余白を別々にレイアウト単位へ切り下げる。
+fn marker_advance(font_size: f32) -> f32 {
+    const SUBPIXELS: f32 = 64.0;
+    let units = |em: f32| (font_size * em * SUBPIXELS).floor() / SUBPIXELS;
+    units(0.66) + units(0.4)
+}
 
 impl HtmlLayoutRenderer {
     pub(super) fn paint_summary(
@@ -24,7 +29,7 @@ impl HtmlLayoutRenderer {
         let marker_x = self.paint_summary_marker(layout, open);
         self.paint_control_text(
             &node_text(children),
-            marker_x + SUMMARY_MARKER_SIZE + SUMMARY_MARKER_TEXT_GAP,
+            marker_x + marker_advance(layout.style.font_size),
             summary_text_width(layout),
             layout.y + layout.style.padding_top,
             layout.height,
@@ -49,9 +54,8 @@ fn summary_text_width(layout: ControlLayout<'_>) -> f32 {
     (layout.width
         - layout.style.padding_left
         - layout.style.padding_right
-        - SUMMARY_MARKER_SIZE
-        - SUMMARY_MARKER_TEXT_GAP)
-        .max(0.0)
+        - marker_advance(layout.style.font_size))
+    .max(0.0)
 }
 
 fn disclosure_marker_path(marker_x: f32, marker_y: f32, open: bool) -> String {
@@ -75,6 +79,13 @@ mod tests {
     use super::*;
     use crate::renderer::backends::html_browser::HtmlBrowserViewport;
     use std::collections::HashMap;
+
+    #[test]
+    fn summary_advance_scales_with_computed_font_size() {
+        for (size, width) in [(12.0, 12.703125), (16.0, 16.9375), (24.0, 25.421875)] {
+            assert_eq!(marker_advance(size), width);
+        }
+    }
 
     #[test]
     fn summary_layout_uses_a_vector_disclosure_marker() -> Result<(), String> {

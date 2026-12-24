@@ -37,9 +37,9 @@ def _physical_lock_bytes(path: Path) -> bytes:
     return value
 
 
-def _head_lock_bytes(root: Path) -> bytes:
+def _head_lock_bytes(root: Path, relative: Path = _HARNESS_LOCK) -> bytes:
     completed = subprocess.run(
-        ["git", "--no-replace-objects", "show", f"HEAD:{_HARNESS_LOCK.as_posix()}"],
+        ["git", "--no-replace-objects", "show", f"HEAD:{relative.as_posix()}"],
         cwd=root,
         check=False,
         capture_output=True,
@@ -49,6 +49,13 @@ def _head_lock_bytes(root: Path) -> bytes:
     return completed.stdout
 
 
+def committed_product_lock(root: Path) -> bytes:
+    product = _physical_lock_bytes(root / "Cargo.lock")
+    if product != _head_lock_bytes(root, Path("Cargo.lock")):
+        raise ValueError("HTML product Cargo.lock differs from HEAD")
+    return product
+
+
 def admit_owner_harness_lock(root: Path) -> tuple[bytes, str]:
     """Return the current lock only after HEAD and split-closure admission."""
     if not root.is_absolute() or root.resolve(strict=True) != root:
@@ -56,8 +63,9 @@ def admit_owner_harness_lock(root: Path) -> tuple[bytes, str]:
     current = _physical_lock_bytes(root / _HARNESS_LOCK)
     if current != _head_lock_bytes(root):
         raise ValueError("HTML performance harness Cargo.lock differs from HEAD")
+    product = committed_product_lock(root)
     parent = load_pinned_parent_lock(root)
-    verify_split_harness_closure(parent, current, PARENT_LOCK_SHA256)
+    verify_split_harness_closure(parent, current, PARENT_LOCK_SHA256, product_lock=product)
     return current, hashlib.sha256(current).hexdigest()
 
 

@@ -141,6 +141,6 @@ pub(super) fn frame_matching_rgb_pixels(frame: &HtmlBrowserFrame, expected: [u8;
         .count()
 }
 
-pub(super) fn to_string(error: impl ToString) -> String {
+pub(in super::super) fn to_string(error: impl ToString) -> String {
     error.to_string()
 }

@@ -9,21 +9,14 @@ impl HtmlLayoutRenderer {
         layout: LayoutContext<'_>,
     ) -> f32 {
         match element.tag {
-            "html" | "body" => self.render_viewport_container(element, layout),
-            "main" => self.render_container_element(element.children, layout),
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" => {
+            // 画面の最小範囲は scrollable_extent が決める。要素自身の寸法は CSS に従う。
+            "html" | "body" | "main" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "p" => {
                 self.render_container_element(element.children, layout)
             }
             "label" => self.render_label_container_element(element, layout),
             "a" => self.render_link_element(element, layout),
             "button" => self.render_button(element, layout),
-            "img" => self.render_image(
-                element.attributes,
-                layout.x,
-                layout.y,
-                layout.width,
-                layout.style,
-            ),
+            "img" => self.render_image(element, layout),
             "svg" => self.render_embedded_svg(element.attributes, layout),
             "input" | "textarea" => self.render_input_element(element, layout),
             "select" => self.render_select(element, layout),
@@ -54,25 +47,6 @@ impl HtmlLayoutRenderer {
         layout: LayoutContext<'_>,
     ) -> f32 {
         self.render_container_with_list_markers(children, layout, None)
-    }
-
-    fn render_viewport_container(
-        &mut self,
-        element: ElementRenderContext<'_>,
-        layout: LayoutContext<'_>,
-    ) -> f32 {
-        let mut style = layout.style.clone();
-        style.min_height = style
-            .min_height
-            .max((self.viewport_height - style.margin_top - style.margin_bottom).max(0.0));
-        self.render_container(
-            element.children,
-            layout.x,
-            layout.y,
-            layout.width,
-            &style,
-            layout.details,
-        )
     }
 
     fn render_label_container_element(

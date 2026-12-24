@@ -3,7 +3,7 @@ use super::document::attribute;
 use super::layout::HtmlLayoutRenderer;
 use super::style::CssStyle;
 use super::svg::{escape_xml, snap_paint_coordinate};
-use super::types::LayoutContext;
+use super::types::{ElementRenderContext, LayoutContext};
 use crate::markdown::svg_rasterize::SvgRasterizeOps;
 use crate::renderer::backends::html_document::{
     EMBEDDED_SVG_HEIGHT_PLACEHOLDER, EMBEDDED_SVG_MARKUP_ATTRIBUTE, EMBEDDED_SVG_WIDTH_PLACEHOLDER,
@@ -12,6 +12,10 @@ use crate::renderer::backends::html_document::{
 
 #[path = "layout_media_png.rs"]
 mod png;
+#[path = "layout_media_raster.rs"]
+mod raster;
+use raster::image_box_size;
+pub(super) use raster::inline_image_dimensions;
 
 #[path = "layout_media_svg_size.rs"]
 mod svg_size;
@@ -25,23 +29,30 @@ const DEFAULT_IMAGE_MAX_HEIGHT: f32 = 240.0;
 impl HtmlLayoutRenderer {
     pub(super) fn render_image(
         &mut self,
-        attributes: &[(String, String)],
-        x: f32,
-        y: f32,
-        width: f32,
-        style: &CssStyle,
+        element: ElementRenderContext<'_>,
+        layout: LayoutContext<'_>,
     ) -> f32 {
-        let start = y + style.margin_top;
-        let x = x + style.margin_left - self.scroll_x;
-        let available_width =
-            (width - style.margin_left - style.margin_right).max(MIN_LAYOUT_WIDTH);
-        let Some(source) = attribute(attributes, "src") else {
+        let style = layout.style;
+        let start = layout.y + style.margin_top;
+        let left = layout.x + style.margin_left;
+        let available_width = layout.width.max(MIN_LAYOUT_WIDTH);
+        let Some(source) = attribute(element.attributes, "src") else {
             return start + style.margin_bottom;
         };
-        let (image_width, image_height) = image_box_size(source, available_width, style);
+        let geometry = raster::image_geometry(source, available_width, style);
+        let (image_width, image_height) = geometry.size;
+        // 仮の寸法しかないときは描画先に合わせて画像を引き伸ばさない。
+        let aspect = if geometry.has_natural_size {
+            "none"
+        } else {
+            "xMidYMid meet"
+        };
+        // 割合の基準幅を画像幅として記録しない。スクロールは描画座標だけに反映する。
+        self.record_leaf_box_geometry(element.node_id, left, start, image_width, image_height);
+        let x = left - self.scroll_x;
         let image_y = start - self.scroll_y;
         self.svg.push_str(&format!(
-            r#"<image href="{}" x="{x}" y="{image_y}" width="{image_width}" height="{image_height}" preserveAspectRatio="xMidYMid meet"/>"#,
+            r#"<image href="{}" x="{x}" y="{image_y}" width="{image_width}" height="{image_height}" preserveAspectRatio="{aspect}"/>"#,
             escape_xml(source)
         ));
         start + image_height + style.margin_bottom
@@ -120,48 +131,6 @@ pub(super) fn resolved_svg_width(
     (tag == "svg").then(|| embedded_svg_size(attributes, available_width, style).0)
 }
 
-fn image_box_size(source: &str, available_width: f32, style: &CssStyle) -> (f32, f32) {
-    let natural = png::data_dimensions(source).unwrap_or((
-        available_width,
-        available_width.min(DEFAULT_IMAGE_MAX_HEIGHT),
-    ));
-    let mut width = style
-        .width
-        .map(|width| width.resolve(available_width))
-        .unwrap_or(natural.0);
-    let mut height = style
-        .height
-        .unwrap_or_else(|| natural.1 * width / natural.0);
-    let maximum_width = style
-        .max_width
-        .map(|maximum| maximum.resolve(available_width))
-        .unwrap_or_else(|| {
-            if style.width.is_some() {
-                f32::INFINITY
-            } else {
-                available_width
-            }
-        });
-    scale_image_to_maximum(&mut width, &mut height, maximum_width, f32::INFINITY);
-    if let Some(maximum_height) = style.max_height {
-        scale_image_to_maximum(&mut width, &mut height, f32::INFINITY, maximum_height);
-    }
-    (width.max(MIN_LAYOUT_WIDTH), height.max(MIN_LAYOUT_WIDTH))
-}
-
-fn scale_image_to_maximum(
-    width: &mut f32,
-    height: &mut f32,
-    maximum_width: f32,
-    maximum_height: f32,
-) {
-    let scale = (maximum_width / *width)
-        .min(maximum_height / *height)
-        .min(1.0);
-    *width *= scale;
-    *height *= scale;
-}
-
 fn position_embedded_svg(markup: &str, x: f32, y: f32, width: f32, height: f32) -> String {
     markup
         .replace(EMBEDDED_SVG_X_PLACEHOLDER, &x.to_string())
@@ -205,3 +174,19 @@ mod svg_current_color_tests;
 #[cfg(test)]
 #[path = "layout_media_test_support.rs"]
 mod test_support;
+
+#[cfg(test)]
+#[path = "layout_media_vertical_tests.rs"]
+mod vertical_tests;
+
+#[cfg(test)]
+#[path = "layout_media_positioned_tests.rs"]
+mod positioned_tests;
+
+#[cfg(test)]
+#[path = "layout_media_image_line_tests.rs"]
+mod image_line_tests;
+
+#[cfg(test)]
+#[path = "layout_media_image_geometry_tests.rs"]
+mod image_geometry_tests;

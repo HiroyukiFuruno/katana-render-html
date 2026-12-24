@@ -12,6 +12,15 @@ SPEC.loader.exec_module(POLICY)
 
 
 class HtmlPolicyTests(unittest.TestCase):
+    def test_every_local_step_in_the_owner_workflow_is_bound_to_the_source(self) -> None:
+        workflow = POLICY.ROOT / ".github/workflows/html-native.yml"
+        actions = {
+            Path(line.split("uses: ./", 1)[1].strip()) / "action.yml"
+            for line in workflow.read_text().splitlines() if "uses: ./" in line
+        }
+        self.assertEqual(len(actions), 4)
+        self.assertLessEqual(actions, set(POLICY.SOURCE_PATHS))
+
     def test_issue134_work_branch_and_final_release_branch_select_release95(self) -> None:
         for ref in ("release/html-fidelity-106", "refs/heads/release/html-fidelity-106"):
             value = POLICY.select_html_policy("0.4.24", ref)
