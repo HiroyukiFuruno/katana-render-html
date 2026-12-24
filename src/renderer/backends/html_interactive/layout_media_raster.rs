@@ -34,12 +34,59 @@ fn gif_dimensions(source: &str) -> Option<(f32, f32)> {
 }
 
 pub(super) fn image_box_size(source: &str, available_width: f32, style: &CssStyle) -> (f32, f32) {
-    let natural = png::data_dimensions(source)
+    image_geometry(source, available_width, style).size
+}
+
+pub(super) struct ImageGeometry {
+    pub(super) size: (f32, f32),
+    pub(super) has_natural_size: bool,
+}
+
+pub(super) fn image_geometry(
+    source: &str,
+    available_width: f32,
+    style: &CssStyle,
+) -> ImageGeometry {
+    let dimensions = png::data_dimensions(source)
         .or_else(|| gif_dimensions(source))
-        .unwrap_or((
-            available_width,
-            available_width.min(DEFAULT_IMAGE_MAX_HEIGHT),
-        ));
+        .or_else(|| encoded_dimensions(source));
+    let natural = dimensions.unwrap_or((
+        available_width,
+        available_width.min(DEFAULT_IMAGE_MAX_HEIGHT),
+    ));
+    ImageGeometry {
+        size: constrained_size(natural, available_width, style),
+        has_natural_size: dimensions.is_some(),
+    }
+}
+
+fn encoded_dimensions(source: &str) -> Option<(f32, f32)> {
+    let (metadata, encoded) = source.split_once(',')?;
+    let format = if metadata.eq_ignore_ascii_case("data:image/jpeg;base64") {
+        image::ImageFormat::Jpeg
+    } else if metadata.eq_ignore_ascii_case("data:image/webp;base64") {
+        image::ImageFormat::WebP
+    } else {
+        return None;
+    };
+    // JPEG は寸法取得だけでも入力を終端まで読む。通常はヘッダーだけを渡し、大きな付加情報がある場合に限り読み足す。
+    let mut end = encoded.len().min(4096);
+    loop {
+        let header = base64::engine::general_purpose::STANDARD
+            .decode(&encoded.as_bytes()[..end])
+            .ok()?;
+        let reader = image::ImageReader::with_format(std::io::Cursor::new(header), format);
+        if let Ok((width, height)) = reader.into_dimensions() {
+            return (width > 0 && height > 0).then_some((width as f32, height as f32));
+        }
+        if end == encoded.len() {
+            return None;
+        }
+        end = encoded.len().min(end.saturating_mul(4));
+    }
+}
+
+fn constrained_size(natural: (f32, f32), available_width: f32, style: &CssStyle) -> (f32, f32) {
     let width = style.width.map(|value| value.resolve(available_width));
     let maximum_height = style.max_height.unwrap_or(f32::INFINITY);
     let maximum_width = style

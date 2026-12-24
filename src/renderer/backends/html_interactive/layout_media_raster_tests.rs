@@ -51,3 +51,57 @@ fn inline_gif_uses_natural_size_and_css_constraints_in_the_containing_line() {
     );
     assert_eq!(inline_image_dimensions(&[], &resized, 120.0), None);
 }
+
+#[test]
+fn jpeg_and_webp_dimensions_drive_both_auto_axes() -> Result<(), image::ImageError> {
+    for (format, label) in [
+        (image::ImageFormat::Jpeg, "JPEG"),
+        (image::ImageFormat::WebP, "webp"),
+    ] {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(200, 100).write_to(&mut bytes, format)?;
+        let data = bytes.into_inner();
+        assert_dimensions(label, &data);
+        if format == image::ImageFormat::Jpeg {
+            let mut with_metadata = data[..2].to_vec();
+            with_metadata.extend([0xff, 0xfe, 0x10, 0x02]);
+            with_metadata.extend([0u8; 4096]);
+            with_metadata.extend(&data[2..]);
+            assert_dimensions(label, &with_metadata);
+        }
+    }
+    Ok(())
+}
+
+fn assert_dimensions(label: &str, data: &[u8]) {
+    let payload = base64::engine::general_purpose::STANDARD.encode(data);
+    let source = format!("data:image/{label};base64,{payload}");
+    for (css, expected) in [
+        ("", (200.0, 100.0)),
+        ("width:50%", (100.0, 50.0)),
+        ("height:50px", (100.0, 50.0)),
+        ("width:100px;height:40px", (100.0, 40.0)),
+    ] {
+        let style = CssStyle::from_element(
+            "img",
+            &[("style".into(), css.into())],
+            &CssStyle::browser_default(),
+        );
+        let geometry = super::image_geometry(&source, 200.0, &style);
+        assert!(geometry.has_natural_size, "{label} {css}");
+        assert_eq!(geometry.size, expected, "{label} {css}");
+    }
+}
+
+#[test]
+fn invalid_or_unknown_image_keeps_an_explicitly_provisional_size() {
+    for source in [
+        "data:image/jpeg;base64,AAAA",
+        "data:image/webp;base64,!!!!",
+        "unknown",
+    ] {
+        let geometry = super::image_geometry(source, 200.0, &CssStyle::browser_default());
+        assert!(!geometry.has_natural_size);
+        assert_eq!(geometry.size, (200.0, 200.0));
+    }
+}

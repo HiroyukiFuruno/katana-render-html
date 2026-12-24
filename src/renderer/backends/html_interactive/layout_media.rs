@@ -39,13 +39,20 @@ impl HtmlLayoutRenderer {
         let Some(source) = attribute(element.attributes, "src") else {
             return start + style.margin_bottom;
         };
-        let (image_width, image_height) = image_box_size(source, available_width, style);
+        let geometry = raster::image_geometry(source, available_width, style);
+        let (image_width, image_height) = geometry.size;
+        // 仮の寸法しかないときは描画先に合わせて画像を引き伸ばさない。
+        let aspect = if geometry.has_natural_size {
+            "none"
+        } else {
+            "xMidYMid meet"
+        };
         // 割合の基準幅を画像幅として記録しない。スクロールは描画座標だけに反映する。
         self.record_leaf_box_geometry(element.node_id, left, start, image_width, image_height);
         let x = left - self.scroll_x;
         let image_y = start - self.scroll_y;
         self.svg.push_str(&format!(
-            r#"<image href="{}" x="{x}" y="{image_y}" width="{image_width}" height="{image_height}" preserveAspectRatio="none"/>"#,
+            r#"<image href="{}" x="{x}" y="{image_y}" width="{image_width}" height="{image_height}" preserveAspectRatio="{aspect}"/>"#,
             escape_xml(source)
         ));
         start + image_height + style.margin_bottom
