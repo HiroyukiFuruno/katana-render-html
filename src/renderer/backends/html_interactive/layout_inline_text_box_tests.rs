@@ -73,6 +73,26 @@ fn overflow_hidden_text_box_reaches_the_lower_margin_edge() -> Result<(), String
 }
 
 #[test]
+fn inline_text_box_clamps_height_before_including_margins() -> Result<(), String> {
+    for (minimum, content) in [(0, 24.0), (40, 40.0)] {
+        let declaration = format!(
+            "box-sizing:content-box;height:60px;max-height:24px;min-height:{minimum}px;\
+             padding:3px 0 5px;border:2px solid;margin:7px 0 11px;overflow:hidden"
+        );
+        let metrics = inline_box_metrics(
+            &text_box(&declaration, "Alpha"),
+            &CssStyle::browser_default(),
+            200.0,
+        )
+        .ok_or("missing constrained text box")?;
+        let margin_edge = 7.0 + 2.0 + 3.0 + content + 5.0 + 2.0 + 11.0;
+        assert_eq!(metrics.height, margin_edge, "min-height: {minimum}px");
+        assert_eq!(metrics.baseline, margin_edge, "min-height: {minimum}px");
+    }
+    Ok(())
+}
+
+#[test]
 fn multiline_text_box_uses_the_final_line_baseline() -> Result<(), String> {
     let text = "Alpha Beta Gamma Delta";
     let declaration = "font-size:10px;line-height:20px;width:32px;padding:2px 3px;border:1px solid";

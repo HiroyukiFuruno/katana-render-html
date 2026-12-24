@@ -57,6 +57,24 @@ html,body{margin:0}select{display:block;margin:0 0 4px}
 <select id="url-fallback" style="background:url(missing.png) #234567"><option>未選択</option><option selected>標準</option></select>"#;
 
 #[test]
+fn select_lookup_distinguishes_missing_dom_from_missing_layout_box() -> Result<(), String> {
+    let html = r#"<select id="visible"><option>A</option></select>
+        <select id="hidden" style="display:none"><option>B</option></select>"#;
+    let mut session = session_at_device_scale(html, DEVICE_SCALE)?;
+    session.layout().map_err(test_error)?;
+    box_for(&mut session, "visible")?;
+    assert_eq!(
+        box_for(&mut session, "absent").err().as_deref(),
+        Some("missing select absent")
+    );
+    assert_eq!(
+        box_for(&mut session, "hidden").err().as_deref(),
+        Some("missing select box hidden")
+    );
+    Ok(())
+}
+
+#[test]
 fn select_author_values_and_disabled_state_match_the_chrome_layout_contract() -> Result<(), String>
 {
     let mut session = session()?;
