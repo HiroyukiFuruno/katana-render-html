@@ -24,7 +24,7 @@ enum InlineEvent {
         containing_width: f32,
         center_offset: f32,
     },
-    Enter(u64),
+    Enter(u64, Rc<CssStyle>),
     Leave(u64),
     Text {
         text: String,

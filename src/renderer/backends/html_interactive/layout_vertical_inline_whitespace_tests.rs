@@ -111,6 +111,6 @@ fn vertical_inline_plan_omits_hidden_descendants() {
         !plan
             .events
             .iter()
-            .any(|event| matches!(event, InlineEvent::Enter(1)))
+            .any(|event| matches!(event, InlineEvent::Enter(1, _)))
     );
 }

@@ -58,8 +58,10 @@ impl VerticalInlinePlan {
         {
             self.add_child_box(index, parent, children, style);
         } else {
-            self.events.push(InlineEvent::Enter(node_id));
-            self.add_nodes(children, &Rc::new(style), None);
+            let style = Rc::new(style);
+            self.events
+                .push(InlineEvent::Enter(node_id, Rc::clone(&style)));
+            self.add_nodes(children, &style, None);
             self.events.push(InlineEvent::Leave(node_id));
         }
         if block {

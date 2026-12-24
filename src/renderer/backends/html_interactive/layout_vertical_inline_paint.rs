@@ -1,5 +1,4 @@
 use super::super::layout::HtmlLayoutRenderer;
-use super::super::style::CssPosition;
 use super::super::types::LayoutContext;
 use super::{ColumnItem, CssStyle, HtmlDocumentNode, InlineEvent, VerticalInlinePlan};
 
@@ -39,11 +38,11 @@ impl VerticalInlinePlan {
                     .with_static_flow_offset(dx, dy);
                     renderer.render_node_with_layout_context(&nodes[*index], child);
                 }
-                InlineEvent::Enter(node_id) => {
-                    owners.push(enter_fragment(renderer, *node_id));
+                InlineEvent::Enter(node_id, style) => {
+                    owners.push(renderer.begin_inline_paint(*node_id, style));
                 }
                 InlineEvent::Leave(node_id) => {
-                    leave_fragment(renderer, *node_id, owners.pop(), origin);
+                    renderer.finish_inline_paint(owners.pop(), *node_id, origin);
                 }
                 InlineEvent::Text {
                     text,
@@ -57,29 +56,6 @@ impl VerticalInlinePlan {
                 }
             }
         }
-    }
-}
-
-fn enter_fragment(renderer: &mut HtmlLayoutRenderer, node_id: u64) -> usize {
-    renderer.ownership.inline_fragment_owners.push(node_id);
-    renderer.start_element_box(
-        node_id,
-        renderer.in_flow_positioning_context(),
-        true,
-        renderer.positioning_origin_node_id(node_id, CssPosition::Static),
-    )
-}
-
-fn leave_fragment(
-    renderer: &mut HtmlLayoutRenderer,
-    node_id: u64,
-    index: Option<usize>,
-    origin: (f32, f32),
-) {
-    let owner = renderer.ownership.inline_fragment_owners.pop();
-    debug_assert_eq!(owner, Some(node_id));
-    if let Some(index) = index {
-        renderer.finish_inline_fragment_box(index, node_id, origin.0, origin.1);
     }
 }
 
