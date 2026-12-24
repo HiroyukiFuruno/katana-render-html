@@ -9,7 +9,7 @@ fn single_face_uses_resolved_family_and_escapes_text() {
         attributes: family,
         content,
         ..
-    } = cache.font_markup_at("Summary & <text>", &style, TextOrigin::Inline(0.0));
+    } = cache.font_markup_at("Summary & <text>", &style, TextOrigin::Inline(0.0), None);
     assert_eq!(family, "font-family=\"&quot;Noto Sans&quot;\"");
     assert_eq!(content, "Summary &amp; &lt;text&gt;");
 }
@@ -23,7 +23,7 @@ fn mixed_latin_and_japanese_emits_per_face_tspans() {
         attributes: family,
         content,
         ..
-    } = cache.font_markup_at("A日本B", &style, TextOrigin::Inline(0.0));
+    } = cache.font_markup_at("A日本B", &style, TextOrigin::Inline(0.0), None);
     assert!(family.contains("font-family="));
     assert!(content.contains("<tspan x=\"0\" font-family="));
     assert!(content.contains("A"));
@@ -36,18 +36,18 @@ fn positioned_font_runs_follow_the_origin_and_typography_changes() {
     let mut style = CssStyle::browser_default();
     style.font_family = "Noto Sans, sans-serif".to_string();
     let mut cache = FontMarkupCache::default();
-    let first = cache.font_markup_at("A日本B", &style, TextOrigin::Inline(10.0));
+    let first = cache.font_markup_at("A日本B", &style, TextOrigin::Inline(10.0), None);
     assert!(first.content.contains("<tspan x=\"10\""));
-    let shifted = cache.font_markup_at("A日本B", &style, TextOrigin::Inline(20.0));
+    let shifted = cache.font_markup_at("A日本B", &style, TextOrigin::Inline(20.0), None);
     assert!(shifted.content.contains("<tspan x=\"20\""));
     assert_ne!(first, shifted);
     style.font_size *= 2.0;
-    let enlarged = cache.font_markup_at("A日本B", &style, TextOrigin::Inline(10.0));
+    let enlarged = cache.font_markup_at("A日本B", &style, TextOrigin::Inline(10.0), None);
     assert_ne!(first, enlarged);
     style.letter_spacing = 1.0;
     assert_ne!(
         enlarged,
-        cache.font_markup_at("A日本B", &style, TextOrigin::Inline(10.0))
+        cache.font_markup_at("A日本B", &style, TextOrigin::Inline(10.0), None)
     );
 }
 
@@ -63,7 +63,7 @@ fn positioned_font_runs_do_not_apply_external_following_trim_to_prefix() {
         HtmlPaintFontRun::plain("Next Face".to_string(), "A".to_string()),
     ];
 
-    let (_, content) = super::multi_run_markup(&style, runs, 10.0);
+    let (_, content) = super::multi_run_markup(&style, runs, 10.0, None);
     let expected_x = 10.0
         + super::super::super::text_metrics::text_width_at_inline_end(prefix, &style, false)
         + style.letter_spacing;
@@ -81,16 +81,16 @@ fn empty_font_runs_preserve_author_family_and_xml_escaping() {
     assert_eq!(family, "font-family=\"Example &amp; &lt;Family&gt;\"");
     assert_eq!(content, "A &amp; &lt;B&gt;");
     assert_eq!(
-        super::font_runs_markup("A & <B>", &style, None, 0.0),
+        super::font_runs_markup("A & <B>", &style, None, 0.0, None),
         (family.clone(), content.clone())
     );
     assert_eq!(
-        super::font_runs_markup("A & <B>", &style, Some(Vec::new()), 0.0),
+        super::font_runs_markup("A & <B>", &style, Some(Vec::new()), 0.0, None),
         (family, content)
     );
     style.font_family = "system-ui, sans-serif".to_string();
     assert_eq!(
-        super::font_runs_markup("text", &style, None, 0.0).0,
+        super::font_runs_markup("text", &style, None, 0.0, None).0,
         "font-family=\"system-ui, sans-serif\""
     );
 }
@@ -108,6 +108,7 @@ fn resolved_families_are_css_serialized_before_xml_escaping() -> Result<(), std:
                 "x".to_string(),
             )]),
             0.0,
+            None,
         );
         assert_eq!(single.0, expected_attribute);
 
@@ -119,6 +120,7 @@ fn resolved_families_are_css_serialized_before_xml_escaping() -> Result<(), std:
                 HtmlPaintFontRun::plain("Other Face".to_string(), "y".to_string()),
             ]),
             0.0,
+            None,
         );
         assert!(multi.1.contains(&expected_attribute));
     }

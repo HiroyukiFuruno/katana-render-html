@@ -29,6 +29,7 @@ struct FontMarkupKey {
     font_size: u32,
     letter_spacing: u32,
     features: Option<String>,
+    adjusted_width: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -50,6 +51,7 @@ impl FontMarkupCache {
         text: &str,
         style: &CssStyle,
         origin: TextOrigin,
+        adjusted_width: Option<f32>,
     ) -> PaintedText {
         let key = FontMarkupKey {
             text: text.to_string(),
@@ -62,11 +64,12 @@ impl FontMarkupCache {
             font_size: style.font_size.to_bits(),
             letter_spacing: style.letter_spacing.to_bits(),
             features: style.font_feature_settings.clone(),
+            adjusted_width: adjusted_width.map(f32::to_bits),
         };
         if let Some(markup) = self.entries.get(&key).cloned() {
             return markup;
         }
-        let markup = resolved_font_markup(text, style, origin);
+        let markup = resolved_font_markup(text, style, origin, adjusted_width);
         self.cache_markup(key, markup.clone());
         markup
     }
@@ -105,7 +108,16 @@ fn retained_markup_bytes(key: &FontMarkupKey, markup: &PaintedText) -> usize {
         + markup.content.capacity()
 }
 
-fn resolved_font_markup(text: &str, style: &CssStyle, origin: TextOrigin) -> PaintedText {
+pub(in super::super) fn text_length(width: f32) -> String {
+    format!(r#" textLength="{width}" lengthAdjust="spacingAndGlyphs""#)
+}
+
+fn resolved_font_markup(
+    text: &str,
+    style: &CssStyle,
+    origin: TextOrigin,
+    adjusted_width: Option<f32>,
+) -> PaintedText {
     let runs = SvgRasterizeOps::html_text_paint_runs(text, style.raster_font_style());
     #[cfg(all(test, target_os = "macos"))]
     let run_families = runs.as_ref().map(|runs| {
@@ -114,7 +126,7 @@ fn resolved_font_markup(text: &str, style: &CssStyle, origin: TextOrigin) -> Pai
             .collect::<Vec<_>>()
     });
     let x = origin.paint_x(style, runs.as_deref());
-    let (attributes, content) = font_runs_markup(text, style, runs, x);
+    let (attributes, content) = font_runs_markup(text, style, runs, x, adjusted_width);
     #[cfg(all(test, target_os = "macos"))]
     SvgRasterizeOps::record_actual_html_font_markup(
         style.used_font_family(),
@@ -132,6 +144,9 @@ fn resolved_font_markup(text: &str, style: &CssStyle, origin: TextOrigin) -> Pai
 #[cfg(test)]
 #[path = "layout_paint_font_cache_tests.rs"]
 mod cache_tests;
+#[cfg(test)]
+#[path = "layout_paint_run_width_tests.rs"]
+mod run_width_tests;
 #[cfg(test)]
 #[path = "layout_paint_font_markup_tests.rs"]
 mod tests;

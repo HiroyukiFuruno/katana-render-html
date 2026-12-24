@@ -1,5 +1,5 @@
 use super::super::constants::FONT_WEIGHT_NORMAL;
-use super::super::layout_paint::paint_text::PaintedText;
+use super::super::layout_paint::paint_text::{PaintedText, text_length};
 use super::super::svg::escape_xml;
 use super::{CssStyle, HtmlLayoutRenderer, TextOrigin};
 use crate::markdown::svg_rasterize::SvgRasterizeOps;
@@ -16,32 +16,30 @@ impl HtmlLayoutRenderer {
     ) -> String {
         let transformed = style.transformed_text(line);
         let feature_dx = font_feature_dx(&transformed, style);
+        let adjusted_width =
+            adjusted_width(style, word_spacing, feature_dx.as_deref(), measured_width);
         let PaintedText {
             x,
             attributes: font_markup,
             content,
         } = self
             .font_markup_cache
-            .font_markup_at(&transformed, style, origin);
-        let text_length =
-            text_length_markup(style, word_spacing, feature_dx.as_deref(), measured_width);
+            .font_markup_at(&transformed, style, origin, adjusted_width);
+        let text_length = adjusted_width.map_or_else(String::new, text_length);
         let attributes =
             text_markup_attributes(style, feature_dx.as_deref(), text_length, word_spacing);
         format!(r#"<text x="{x}" y="{y}" {font_markup} {attributes}>{content}</text>"#)
     }
 }
 
-fn text_length_markup(
+fn adjusted_width(
     style: &CssStyle,
     word_spacing: Option<f32>,
     dx: Option<&str>,
     width: f32,
-) -> String {
+) -> Option<f32> {
     // 文字間隔はSVGの送り幅に加算される。間隔込みの幅で字形まで拡大しない。
-    if word_spacing.is_some() || style.letter_spacing != 0.0 || dx.is_some() {
-        return String::new();
-    }
-    text_length(width)
+    (word_spacing.is_none() && style.letter_spacing == 0.0 && dx.is_none()).then_some(width)
 }
 
 fn text_markup_attributes(
@@ -67,13 +65,6 @@ fn text_markup_attributes(
 
 fn word_spacing_markup(word_spacing: Option<f32>) -> String {
     word_spacing.map_or_else(String::new, |value| format!(" word-spacing=\"{value}\""))
-}
-
-fn text_length(measured_width: f32) -> String {
-    format!(
-        " textLength=\"{}\" lengthAdjust=\"spacingAndGlyphs\"",
-        measured_width
-    )
 }
 
 fn font_weight(style: &CssStyle) -> String {
