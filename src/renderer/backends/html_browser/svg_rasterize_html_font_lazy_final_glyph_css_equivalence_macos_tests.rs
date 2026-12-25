@@ -172,7 +172,16 @@ fn assert_weight_and_final_faces(
     assert!(trees.iter().all(|tree| {
         tree["glyphLayoutDropped"] == 0 && tree["glyphLayoutErrors"] == serde_json::json!([])
     }));
-    assert!(final_span_uses_face(trees, weight, expected_postscript));
+    assert!(
+        final_span_uses_face(trees, weight, expected_postscript),
+        "font-face-mismatch expected_postscript={expected_postscript:?} weight={weight} observed_faces={:?}",
+        trees
+            .iter()
+            .filter_map(|tree| tree["faces"].as_array())
+            .flatten()
+            .filter_map(|face| face["source"]["post_script_name"].as_str())
+            .collect::<Vec<_>>()
+    );
     assert!(final_span_uses_face_prefix(trees, weight, ".SFNS"));
     Ok(())
 }

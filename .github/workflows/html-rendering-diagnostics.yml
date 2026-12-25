@@ -2,6 +2,12 @@ name: HTML rendering diagnostics
 
 on:
   workflow_dispatch:
+    inputs:
+      macos_font_face_projection:
+        description: Run only the macOS 15 system-ui font-face diagnostic tests
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,6 +19,7 @@ concurrency:
 jobs:
   # 長時間のMac計測前に、他のOSでしか再現できない失敗を切り分ける。
   windows-clipping:
+    if: ${{ inputs.macos_font_face_projection != true }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -33,6 +40,7 @@ jobs:
           if ($result -notcontains "test $case ... ok") { throw "Missing successful regression case $case" }
 
   linux-rendering:
+    if: ${{ inputs.macos_font_face_projection != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -43,3 +51,42 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/html-visual
+
+  macos-font-face-diagnostic:
+    if: ${{ inputs.macos_font_face_projection == true }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: '1.100.1'
+      - name: Run the two macOS system-ui font-face diagnostics
+        run: |
+          set -o pipefail
+          set +e
+          run_case() {
+            case_name="$1"
+            output_file="$(mktemp)"
+            CARGO_TERM_COLOR=never cargo test --locked --all-features --lib "$case_name" -- --exact --color never 2>&1 | tee "$output_file"
+            status="${PIPESTATUS[0]}"
+            count="$(grep -Ec "^test ${case_name} \.\.\. (ok|FAILED)$" "$output_file" || true)"
+            rm -f "$output_file"
+            if [[ "$count" -ne 1 ]]; then
+              echo "diagnostic case execution count mismatch: ${case_name}; count=${count}" >&2
+              return 1
+            fi
+            if [[ "$status" -ne 0 ]]; then
+              echo "diagnostic case failed after one execution: ${case_name}; status=${status}" >&2
+              return 1
+            fi
+          }
+          run_case 'font_frame_css_equivalence_tests::macos_interface::actual_layout_regular_system_ui_raster_uses_w4_and_latin_sfns'
+          regular=$?
+          run_case 'font_frame_css_equivalence_tests::macos_interface::actual_layout_bold_system_ui_raster_uses_w6_and_latin_sfns'
+          bold=$?
+          if [[ "$regular" -ne 0 || "$bold" -ne 0 ]]; then
+            exit 1
+          fi
