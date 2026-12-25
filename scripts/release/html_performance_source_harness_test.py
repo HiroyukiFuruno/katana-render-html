@@ -1,16 +1,17 @@
 """Check the historical harness transition and both lock sources."""
 from __future__ import annotations
 
-import tempfile
-import unittest
 import hashlib
 import subprocess
+import tempfile
+import unittest
 from collections.abc import Sequence
 from pathlib import Path
 from unittest.mock import patch
 
 import html_performance_reference as reference
 import html_performance_source_harness as source_harness
+import html_verify_committed as committed
 import verify_html_performance_evidence as gate
 
 
@@ -85,7 +86,8 @@ class HistoricalSourceMaterializationTest(unittest.TestCase):
                     return "historical lock"
                 raise ValueError("unexpected Git query")
             with (
-                patch.object(gate, "committed_records", side_effect=[historical, {}]),
+                patch.object(committed, "committed_records", return_value=historical),
+                patch.object(gate, "committed_records", return_value={}),
                 patch.object(source_harness, "_verify_harness") as harness,
                 patch.object(source_harness, "verify_split_harness_closure") as split,
                 patch.object(source_harness, "committed_product_lock", return_value=b"product") as product,

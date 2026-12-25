@@ -122,10 +122,10 @@ class HistoricalControllerTest(unittest.TestCase):
             raise AssertionError("unexpected Git query")
         items = tuple((path, sha, size) for path, (sha, size) in sorted(old_records.items()))
         history_items = tuple((path, sha, size) for path, (sha, size) in sorted(historical_records.items()))
-        with (patch.object(evidence, "committed_records", side_effect=lambda _root, head, **_kwargs:
+        with (patch("html_verify_program_auth.committed_records", side_effect=lambda _root, head, **_kwargs:
                            old_records if head == base else historical_records),
-              patch.object(evidence, "_git_output", side_effect=git_bytes),
-              patch.object(evidence, "git", return_value=base)):
+              patch("html_verify_program_auth._git_output", side_effect=git_bytes),
+              patch("html_verify_program_auth.git", return_value=base)):
             self.assertEqual(evidence._v3_authenticate_programs(
                 repository, base, items, ((history, history_items),), git_query=None,
                 memory_policy_version="html-memory-v4"), items)

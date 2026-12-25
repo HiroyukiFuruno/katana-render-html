@@ -1,0 +1,9 @@
+from __future__ import annotations
+
+from shared_native_process import process_proof as _process_proof
+
+MeasurementRole = _process_proof.MeasurementRole
+MEASUREMENT_LIMITS = _process_proof.MEASUREMENT_LIMITS
+MEASUREMENT_CLEANUP_SECONDS = _process_proof.MEASUREMENT_CLEANUP_SECONDS
+MEASUREMENT_TERM_SECONDS = _process_proof.MEASUREMENT_TERM_SECONDS
+_environment_sha256 = _process_proof._environment_sha256

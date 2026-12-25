@@ -31,6 +31,36 @@ describe("HTML Chrome fidelity harness", () => {
       const altered = compareImages(original, changed, 99);
       expect(altered.passed).toBe(false);
       expect(altered.score).toBeLessThan(99);
+      const generated = Bun.spawnSync([
+        "magick",
+        original,
+        "-fill",
+        "black",
+        "-draw",
+        "rectangle 0,0 4,12",
+        changed,
+      ]);
+      expect(generated.exitCode).toBe(0);
+      const reference = ["RMSE", "MAE"].map((metric) => {
+        const result = Bun.spawnSync([
+          "magick",
+          "compare",
+          "-metric",
+          metric,
+          original,
+          changed,
+          "null:",
+        ]);
+        expect(result.exitCode).toBe(1);
+        return parseMetricOutput(result.stderr.toString());
+      });
+      const [rmse, mae] = reference;
+      if (rmse === undefined || mae === undefined)
+        throw new Error("Expected both reference metrics");
+      expect(compareImages(original, changed, 95)).toEqual({
+        ...scoreFromErrors(rmse, mae, 95),
+        dimensions: { width: 32, height: 32 },
+      });
       expect(() => compareImages(original, resized, 99)).toThrow("PNG dimensions differ");
     } finally {
       fs.rmSync(directory, { recursive: true });

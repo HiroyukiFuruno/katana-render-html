@@ -75,10 +75,10 @@ class ProgramMigrationTest(unittest.TestCase):
                 raise AssertionError("unexpected Git query")
             def items(records: dict[str, tuple[str, int]]) -> tuple[tuple[str, str, int], ...]:
                 return tuple((path, sha, size) for path, (sha, size) in sorted(records.items()))
-            with (patch.object(evidence, "committed_records", side_effect=lambda _root, head, **_kwargs:
+            with (patch("html_verify_program_auth.committed_records", side_effect=lambda _root, head, **_kwargs:
                                base_records if head == base else actual if actual is not None else candidate),
-                  patch.object(evidence, "_git_output", side_effect=git_bytes),
-                  patch.object(evidence, "git", return_value=base)):
+                  patch("html_verify_program_auth._git_output", side_effect=git_bytes),
+                  patch("html_verify_program_auth.git", return_value=base)):
                 return evidence._v3_authenticate_programs(repository, base, items(base_records),
                     ((live, items(candidate)),), git_query=None, memory_policy_version="html-memory-v4")
         live_records = {self_path: record(current), addition: record(added)}
@@ -126,11 +126,11 @@ class ProgramMigrationTest(unittest.TestCase):
         base_records, live_records = records(old), records(current)
         items = tuple((path, sha, size) for path, (sha, size) in sorted(base_records.items()))
         live_items = tuple((path, sha, size) for path, (sha, size) in sorted(live_records.items()))
-        with (patch.object(evidence, "committed_records",
+        with (patch("html_verify_program_auth.committed_records",
                            side_effect=lambda _root, head, **_kwargs:
                            base_records if head == base else live_records),
-              patch.object(evidence, "_git_output", side_effect=git_bytes),
-              patch.object(evidence, "git", return_value=base)):
+              patch("html_verify_program_auth._git_output", side_effect=git_bytes),
+              patch("html_verify_program_auth.git", return_value=base)):
             self.assertEqual(evidence._v3_authenticate_programs(
                 repository, base, items, ((live, live_items),), git_query=None,
                 memory_policy_version="html-memory-v4"), items)
