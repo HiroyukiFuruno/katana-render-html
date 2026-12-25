@@ -73,6 +73,31 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: '1.100.1'
+      - name: Project four KRR system-ui font layouts
+        run: |
+          set -o pipefail
+          set +e
+          case_name='font_frame_css_equivalence_tests::macos_interface::weight_projection::diagnostic_actual_layout_system_ui_font_projection'
+          output_file="$(mktemp)"
+          trap 'rm -f "$output_file"' EXIT
+          CARGO_TERM_COLOR=never cargo test --locked --all-features --lib "$case_name" -- --exact --color never --nocapture 2>&1 | tee "$output_file"
+          status="${PIPESTATUS[0]}"
+          test_count="$(grep -Ec "^test ${case_name} \.\.\. (ok|FAILED)$" "$output_file" || true)"
+          projection_count="$(grep -Ec '^KRR_SYSTEM_UI_FONT_PROJECTION ' "$output_file" || true)"
+          if [[ "$test_count" -ne 1 || "$projection_count" -ne 4 ]]; then
+            echo "KRR projection count mismatch: tests=$test_count projections=$projection_count" >&2
+            exit 1
+          fi
+          if [[ "$status" -ne 0 ]]; then exit "$status"; fi
+          for condition in 'en 400' 'en 700' 'ja 400' 'ja 700'; do
+            language="${condition%% *}"
+            weight="${condition##* }"
+            count="$(grep '^KRR_SYSTEM_UI_FONT_PROJECTION ' "$output_file" | grep -F "\"language\":\"$language\"" | grep -F "\"weight\":$weight" | wc -l | tr -d ' ')"
+            if [[ "$count" -ne 1 ]]; then
+              echo "KRR projection condition mismatch: $condition count=$count" >&2
+              exit 1
+            fi
+          done
       - name: Run the two macOS system-ui font-face diagnostics
         run: |
           set -o pipefail

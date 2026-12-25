@@ -1,6 +1,7 @@
+use super::span::final_span_uses_face_matching;
 use super::{
     FINAL_GLYPH_ORIGIN, NORMAL_WEIGHT, VIEWPORT_HEIGHT, VIEWPORT_WIDTH, assert_html_frame,
-    assert_valid_paint_evidence, final_span_uses_face_matching, open_html_with_audit,
+    assert_valid_paint_evidence, open_html_with_audit,
 };
 use objc2_core_foundation::{CFRange, CFString};
 use objc2_core_text::CTFont;

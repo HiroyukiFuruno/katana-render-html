@@ -63,11 +63,19 @@ class OwnerWorkflowTest(unittest.TestCase):
         mac_steps = jobs["macos-font-face-diagnostic"]["steps"]
         mac_names = [step.get("name") for step in mac_steps]
         self.assertIn("Capture Chrome system-ui font selection", mac_names)
+        self.assertIn("Project four KRR system-ui font layouts", mac_names)
         self.assertIn("Run the two macOS system-ui font-face diagnostics", mac_names)
+        chrome_index = mac_names.index("Capture Chrome system-ui font selection")
+        projection_index = mac_names.index("Project four KRR system-ui font layouts")
+        strict_index = mac_names.index("Run the two macOS system-ui font-face diagnostics")
         self.assertLess(
-            mac_names.index("Capture Chrome system-ui font selection"),
-            mac_names.index("Run the two macOS system-ui font-face diagnostics"),
+            chrome_index,
+            projection_index,
         )
+        self.assertLess(projection_index, strict_index)
+        projection = mac_steps[projection_index]
+        self.assertIn("diagnostic_actual_layout_system_ui_font_projection", projection["run"])
+        self.assertIn("--exact --color never --nocapture", projection["run"])
 
     def test_linux_reference_checks_font_advance_before_comparison(self) -> None:
         # 複数行のシェル本体まで照合するため、実際のYAMLを展開する。
