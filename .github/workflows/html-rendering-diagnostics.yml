@@ -118,9 +118,9 @@ jobs:
               return 1
             fi
           }
-          run_case 'font_frame_css_equivalence_tests::macos_interface::actual_layout_regular_system_ui_raster_uses_w4_and_latin_sfns'
+          run_case 'font_frame_css_equivalence_tests::macos_interface::actual_layout_regular_system_ui_matches_coretext_and_sfns_wght'
           regular=$?
-          run_case 'font_frame_css_equivalence_tests::macos_interface::actual_layout_bold_system_ui_raster_uses_w6_and_latin_sfns'
+          run_case 'font_frame_css_equivalence_tests::macos_interface::actual_layout_bold_system_ui_matches_coretext_and_sfns_wght'
           bold=$?
           if [[ "$regular" -ne 0 || "$bold" -ne 0 ]]; then
             exit 1

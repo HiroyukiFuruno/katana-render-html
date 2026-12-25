@@ -8,35 +8,33 @@ mod arial_locale_tests;
 
 #[path = "svg_rasterize_html_font_final_span_match.rs"]
 mod span;
-use span::{final_span_uses_face, final_span_uses_face_prefix};
+use span::final_span_uses_face_prefix;
+#[path = "svg_rasterize_html_font_coretext_oracle_tests.rs"]
+mod coretext_oracle;
 #[path = "svg_rasterize_html_font_weight_projection_tests.rs"]
 mod weight_projection;
 #[path = "svg_rasterize_html_font_zh_hans_tests.rs"]
 mod zh_hans_tests;
 
 #[test]
-fn actual_layout_regular_system_ui_raster_uses_w4_and_latin_sfns() -> Result<(), String> {
-    assert_actual_layout_weight_faces("en", NORMAL_WEIGHT, ".HiraKakuInterface-W4")?;
-    assert_actual_layout_weight_faces("ja", NORMAL_WEIGHT, "HiraKakuProN-W3")
+fn actual_layout_regular_system_ui_matches_coretext_and_sfns_wght() -> Result<(), String> {
+    assert_actual_layout_weight_faces("en", NORMAL_WEIGHT)?;
+    assert_actual_layout_weight_faces("ja", NORMAL_WEIGHT)
 }
 
 #[test]
-fn actual_layout_bold_system_ui_raster_uses_w6_and_latin_sfns() -> Result<(), String> {
-    assert_actual_layout_weight_faces("en", BOLD_WEIGHT, ".HiraKakuInterface-W6")?;
-    assert_actual_layout_weight_faces("ja", BOLD_WEIGHT, "HiraKakuProN-W6")
+fn actual_layout_bold_system_ui_matches_coretext_and_sfns_wght() -> Result<(), String> {
+    assert_actual_layout_weight_faces("en", BOLD_WEIGHT)?;
+    assert_actual_layout_weight_faces("ja", BOLD_WEIGHT)
 }
 
-fn assert_actual_layout_weight_faces(
-    language: &str,
-    weight: u64,
-    expected_postscript: &str,
-) -> Result<(), String> {
+fn assert_actual_layout_weight_faces(language: &str, weight: u64) -> Result<(), String> {
     let html = weighted_system_ui_html(language, weight);
     let (session, audit) =
         open_html_with_audit(&html, FINAL_GLYPH_ORIGIN, VIEWPORT_WIDTH, VIEWPORT_HEIGHT)?;
     assert_html_frame(&session)?;
     assert_valid_paint_evidence(&audit)?;
-    assert_weight_and_final_faces(&audit, weight, expected_postscript)
+    assert_weight_and_final_faces(&audit, language, weight)
 }
 
 fn weighted_system_ui_html(language: &str, weight: u64) -> String {
@@ -47,8 +45,8 @@ fn weighted_system_ui_html(language: &str, weight: u64) -> String {
 
 fn assert_weight_and_final_faces(
     audit: &serde_json::Value,
+    language: &str,
     weight: u64,
-    expected_postscript: &str,
 ) -> Result<(), String> {
     assert_computed_weight(audit, weight)?;
     let trees = audit["finalGlyphTrees"]
@@ -59,16 +57,7 @@ fn assert_weight_and_final_faces(
     assert!(trees.iter().all(|tree| {
         tree["glyphLayoutDropped"] == 0 && tree["glyphLayoutErrors"] == serde_json::json!([])
     }));
-    assert!(
-        final_span_uses_face(trees, weight, expected_postscript),
-        "font-face-mismatch expected_postscript={expected_postscript:?} weight={weight} observed_faces={:?}",
-        trees
-            .iter()
-            .filter_map(|tree| tree["faces"].as_array())
-            .flatten()
-            .filter_map(|face| face["source"]["post_script_name"].as_str())
-            .collect::<Vec<_>>()
-    );
+    coretext_oracle::assert_cjk_face_matches_coretext(trees, language, weight)?;
     assert!(final_span_uses_face_prefix(trees, weight, ".SFNS"));
     Ok(())
 }

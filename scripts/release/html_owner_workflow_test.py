@@ -76,6 +76,11 @@ class OwnerWorkflowTest(unittest.TestCase):
         projection = mac_steps[projection_index]
         self.assertIn("diagnostic_actual_layout_system_ui_font_projection", projection["run"])
         self.assertIn("--exact --color never --nocapture", projection["run"])
+        strict_run = mac_steps[strict_index]["run"]
+        for case in ("actual_layout_regular_system_ui_matches_coretext_and_sfns_wght", "actual_layout_bold_system_ui_matches_coretext_and_sfns_wght"):
+            self.assertIn(case, strict_run)
+        for old in ("actual_layout_regular_system_ui_raster_uses_w4_and_latin_sfns", "actual_layout_bold_system_ui_raster_uses_w6_and_latin_sfns"):
+            self.assertNotIn(old, strict_run)
 
     def test_linux_reference_checks_font_advance_before_comparison(self) -> None:
         # 複数行のシェル本体まで照合するため、実際のYAMLを展開する。
