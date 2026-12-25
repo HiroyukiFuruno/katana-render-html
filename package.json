@@ -10,7 +10,7 @@
     "@biomejs/biome": "^2.6.12",
     "@moonrepo/cli": "^2.6.10",
     "@swc/core": "^1.16.32",
-    "katana-render-validation": "github:HiroyukiFuruno/katana-render-validation#f56116ac9d7aee7b8cfa3552771cce8dca258ce5",
+    "katana-render-validation": "github:yukiyukiyukihiro/katana-render-validation#f56116ac9d7aee7b8cfa3552771cce8dca258ce5",
     "playwright": "^1.66.1",
     "typescript": "^7.1.2",
     "zod": "^4.6.7"

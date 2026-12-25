@@ -8,7 +8,7 @@
         "@biomejs/biome": "^2.6.12",
         "@moonrepo/cli": "^2.6.10",
         "@swc/core": "^1.16.32",
-        "katana-render-validation": "github:HiroyukiFuruno/katana-render-validation#f56116ac9d7aee7b8cfa3552771cce8dca258ce5",
+        "katana-render-validation": "github:yukiyukiyukihiro/katana-render-validation#f56116ac9d7aee7b8cfa3552771cce8dca258ce5",
         "playwright": "^1.66.1",
         "typescript": "^7.1.2",
         "zod": "^4.6.7",
@@ -136,7 +136,7 @@
 
     "detect-libc": ["detect-libc@2.1.2", "", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
 
-    "katana-render-validation": ["katana-render-validation@github:HiroyukiFuruno/katana-render-validation#f56116a", { "dependencies": { "@swc/core": "1.16.30", "acorn": "8.19.0", "acorn-loose": "8.5.2", "acorn-walk": "8.3.5", "magic-string": "1.4.5", "playwright": "1.65.2", "source-map-js": "1.3.0", "zod": "4.6.7" } }, "HiroyukiFuruno-katana-render-validation-f56116a", "sha512-sH/eaUmEDv7zg2Pwbur/F5H0LVq9H5oXS1hLiF7fbnF2BwSnhG9jz23RSs5IQ/q3/e3QXUdbtSI7EogbdCqoXA=="],
+    "katana-render-validation": ["katana-render-validation@github:yukiyukiyukihiro/katana-render-validation#f56116a", { "dependencies": { "@swc/core": "1.16.30", "acorn": "8.19.0", "acorn-loose": "8.5.2", "acorn-walk": "8.3.5", "magic-string": "1.4.5", "playwright": "1.65.2", "source-map-js": "1.3.0", "zod": "4.6.7" } }, "yukiyukiyukihiro-katana-render-validation-f56116a", "sha512-SfnuJ8C19yw0T2n+JMbMNvlQu7lnwsTSd4cWwcall3phlbTj5fzy+yEmfFt96a2xpHgEMjsJPoITH2ltaQsSdw=="],
 
     "magic-string": ["magic-string@1.4.5", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.6.0" } }, "sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w=="],
 
