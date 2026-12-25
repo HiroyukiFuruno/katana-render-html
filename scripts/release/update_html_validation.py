@@ -6,8 +6,8 @@ import re
 import sys
 from pathlib import Path
 
-_ACTION = b"HiroyukiFuruno/katana-render-validation/.github/actions/publish-crates"
-_PACKAGE_PREFIX = b"github:HiroyukiFuruno/katana-render-validation#"
+_ACTION = b"yukiyukiyukihiro/katana-render-validation/.github/actions/publish-crates"
+_PACKAGE_PREFIX = b"github:yukiyukiyukihiro/katana-render-validation#"
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
 
 

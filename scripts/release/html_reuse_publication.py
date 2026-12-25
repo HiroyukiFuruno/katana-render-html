@@ -36,8 +36,8 @@ class PublicationGateSourceReuseTest(unittest.TestCase):
         workflow = (root / reuse.PUBLICATION_WORKFLOW).read_bytes()
         deps = json.loads((root / "package.json").read_bytes())["devDependencies"]
         source = deps["katana-render-validation"]
-        self.assertRegex(source, r"^github:HiroyukiFuruno/katana-render-validation#[0-9a-f]{40}$")
-        action = b"HiroyukiFuruno/katana-render-validation/.github/actions/publish-crates@"
+        self.assertRegex(source, r"^github:yukiyukiyukihiro/katana-render-validation#[0-9a-f]{40}$")
+        action = b"yukiyukiyukihiro/katana-render-validation/.github/actions/publish-crates@"
         revision = source.split("#")[1].encode("ascii")
         self.assertEqual(workflow.count(action), 1)
         self.assertIn(b"- uses: " + action + revision, [line.strip() for line in workflow.splitlines()])

@@ -37,12 +37,50 @@ class OwnerWorkflowTest(unittest.TestCase):
         )
         diagnostics = workflows[manual]
         self.assertEqual(set(diagnostics["on"]), {"workflow_dispatch"})
+        dispatch = diagnostics["on"]["workflow_dispatch"]
+        self.assertEqual(
+            dispatch["inputs"]["macos_font_face_projection"],
+            {"description": "Run only the macOS 15 system-ui font-face diagnostic tests",
+             "required": False, "type": "boolean", "default": False},
+        )
         jobs = diagnostics["jobs"]
-        self.assertEqual(set(jobs), {"windows-clipping", "linux-rendering"})
-        for job in jobs.values():
-            self.assertNotIn("if", job)
+        self.assertEqual(set(jobs), {"windows-clipping", "linux-rendering", "macos-font-face-diagnostic"})
+        normal_condition = "${{ inputs.macos_font_face_projection != true }}"
+        diagnostic_condition = "${{ inputs.macos_font_face_projection == true }}"
+        self.assertEqual(jobs["windows-clipping"]["if"], normal_condition)
+        self.assertEqual(jobs["linux-rendering"]["if"], normal_condition)
+        self.assertEqual(jobs["macos-font-face-diagnostic"]["if"], diagnostic_condition)
+        self.assertNotEqual(jobs["windows-clipping"]["if"], diagnostic_condition)
+        self.assertNotEqual(jobs["linux-rendering"]["if"], diagnostic_condition)
+        self.assertNotEqual(jobs["macos-font-face-diagnostic"]["if"], normal_condition)
         self.assertIn("html_block_overflow::", jobs["windows-clipping"]["steps"][-1]["run"])
         self.assertEqual(jobs["linux-rendering"]["steps"][-1]["uses"], "./.github/actions/html-visual")
+        for name in ("windows-clipping", "linux-rendering"):
+            self.assertNotIn(
+                "Capture Chrome system-ui font selection",
+                [step.get("name") for step in jobs[name]["steps"]],
+            )
+        mac_steps = jobs["macos-font-face-diagnostic"]["steps"]
+        mac_names = [step.get("name") for step in mac_steps]
+        self.assertIn("Capture Chrome system-ui font selection", mac_names)
+        self.assertIn("Project four KRR system-ui font layouts", mac_names)
+        self.assertIn("Run the two macOS system-ui font-face diagnostics", mac_names)
+        chrome_index = mac_names.index("Capture Chrome system-ui font selection")
+        projection_index = mac_names.index("Project four KRR system-ui font layouts")
+        strict_index = mac_names.index("Run the two macOS system-ui font-face diagnostics")
+        self.assertLess(
+            chrome_index,
+            projection_index,
+        )
+        self.assertLess(projection_index, strict_index)
+        projection = mac_steps[projection_index]
+        self.assertIn("diagnostic_actual_layout_system_ui_font_projection", projection["run"])
+        self.assertIn("--exact --color never --nocapture", projection["run"])
+        strict_run = mac_steps[strict_index]["run"]
+        for case in ("actual_layout_regular_system_ui_matches_coretext_and_sfns_wght", "actual_layout_bold_system_ui_matches_coretext_and_sfns_wght"):
+            self.assertIn(case, strict_run)
+        for old in ("actual_layout_regular_system_ui_raster_uses_w4_and_latin_sfns", "actual_layout_bold_system_ui_raster_uses_w6_and_latin_sfns"):
+            self.assertNotIn(old, strict_run)
 
     def test_linux_reference_checks_font_advance_before_comparison(self) -> None:
         # 複数行のシェル本体まで照合するため、実際のYAMLを展開する。

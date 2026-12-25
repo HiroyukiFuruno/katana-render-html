@@ -1,11 +1,3 @@
-pub(super) fn final_span_uses_face(
-    trees: &[serde_json::Value],
-    weight: u64,
-    postscript: &str,
-) -> bool {
-    final_span_uses_face_matching(trees, weight, |name| name == postscript, &[], |_| true)
-}
-
 pub(super) fn final_span_uses_face_prefix(
     trees: &[serde_json::Value],
     weight: u64,

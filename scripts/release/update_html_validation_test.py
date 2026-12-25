@@ -10,13 +10,13 @@ import update_html_validation as target
 
 REVISION = "0123456789abcdef0123456789abcdef01234567"
 OLD_REVISION = "fedcba9876543210fedcba9876543210fedcba98"
-ACTION = b"HiroyukiFuruno/katana-render-validation/.github/actions/publish-crates"
+ACTION = b"yukiyukiyukihiro/katana-render-validation/.github/actions/publish-crates"
 
 
 def package(revision: str = REVISION) -> bytes:
     return (
         b'{\n  "devDependencies": {\n'
-        b'    "katana-render-validation": "github:HiroyukiFuruno/katana-render-validation#'
+        b'    "katana-render-validation": "github:yukiyukiyukihiro/katana-render-validation#'
         + revision.encode()
         + b'"\n  }\n}\n'
     )
@@ -79,7 +79,7 @@ class UpdateHtmlValidationTest(unittest.TestCase):
                 target.align_action(workflow(), package(), revision)
 
         invalid_packages = (
-            package().replace(b"github:HiroyukiFuruno", b"github:OtherOrg"),
+            package().replace(b"github:yukiyukiyukihiro", b"github:OtherOrg"),
             package().replace(b"#" + REVISION.encode(), b"#main"),
             package(OLD_REVISION),
             package() + package(),
@@ -91,7 +91,7 @@ class UpdateHtmlValidationTest(unittest.TestCase):
 
         invalid_workflows = (
             workflow() + workflow(),
-            workflow().replace(b"HiroyukiFuruno/", b"OtherOrg/"),
+            workflow().replace(b"yukiyukiyukihiro/", b"OtherOrg/"),
             workflow().replace(b"- uses: " + ACTION, b"# - uses: " + ACTION),
             workflow().replace(OLD_REVISION.encode(), b"main"),
             workflow().replace(ACTION, ACTION + b"@" + OLD_REVISION.encode()),
